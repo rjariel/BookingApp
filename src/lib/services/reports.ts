@@ -4,18 +4,32 @@
 // so each one must gate on requireModule() itself. Internal helpers stay
 // unexported so they aren't exposed as endpoints.
 
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   bookings,
+  cashAdvances,
+  cashIncome,
   cashReports,
   cashWithdrawals,
   employeeProfiles,
   expenses,
   expenseTypes,
+  monthlyOpeningCash,
   packages,
+  paymentModes,
+  users,
 } from '@/db/schema';
-import { type AuditSummary, summarizeAuditDays } from '@/lib/audit';
+import {
+  type AuditSummary,
+  checkOpeningCash,
+  EMPTY_CASH_FLOWS,
+  expectedClosingCash,
+  isOpeningCashTracked,
+  type MonthCashFlows,
+  type OpeningCheck,
+  summarizeAuditDays,
+} from '@/lib/audit';
 import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
@@ -285,9 +299,32 @@ export interface AuditDay {
   variance: number | null;
 }
 
+/** Physical cash counted in the studio at the start of a month. */
+export interface OpeningCash {
+  amount: number;
+  notes: string | null;
+  setByName: string | null;
+  updatedAt: string;
+}
+
+/** Physical-cash picture for one month: the count, its check, and the month's cash movement. */
+export interface MonthCash {
+  /** False for months before opening-cash tracking began (left as-is). */
+  tracked: boolean;
+  /** null when no opening cash has been recorded for this month yet. */
+  opening: OpeningCash | null;
+  /** This month's count vs. what last month's records say should be there. */
+  check: OpeningCheck;
+  /** Cash in/out of the studio during this month (to date, for the current month). */
+  flows: MonthCashFlows;
+  /** Opening + this month's net cash movement; null without an opening count. */
+  expectedClosing: number | null;
+}
+
 export interface MonthlyAuditCalendar {
   year: number;
   month: number;
+  cash: MonthCash;
   monthLabel: string;
   /** Today as "YYYY-MM-DD" in PH time, for day statuses on the client. */
   today: string;
@@ -408,6 +445,130 @@ async function loadAuditDays(
   return days;
 }
 
+/** Opening cash rows for months whose 1st falls in [fromMonth, toMonth], keyed by month. */
+async function loadOpeningCash(
+  fromMonth: string,
+  toMonth: string,
+): Promise<Map<string, OpeningCash>> {
+  const rows = await db
+    .select({
+      month: monthlyOpeningCash.month,
+      amount: monthlyOpeningCash.amount,
+      notes: monthlyOpeningCash.notes,
+      updatedAt: monthlyOpeningCash.updatedAt,
+      setByName: users.name,
+    })
+    .from(monthlyOpeningCash)
+    .leftJoin(users, eq(monthlyOpeningCash.setBy, users.id))
+    .where(and(gte(monthlyOpeningCash.month, fromMonth), lte(monthlyOpeningCash.month, toMonth)));
+
+  return new Map(
+    rows.map((r) => [
+      r.month,
+      {
+        amount: parseFloat(r.amount),
+        notes: r.notes,
+        setByName: r.setByName,
+        updatedAt: r.updatedAt.toISOString(),
+      },
+    ]),
+  );
+}
+
+/**
+ * Physical cash movement per month for dates in [start, endInclusive], keyed
+ * by the month's 1st ("YYYY-MM-01"). Cash in is the Cash Income log;
+ * expenses count only when paid in cash (or with no payment mode recorded —
+ * assumed cash); GCash and other non-cash expenses never touch the drawer.
+ */
+async function loadCashFlows(
+  start: string,
+  endInclusive: string,
+): Promise<Map<string, MonthCashFlows>> {
+  const end = addDays(endInclusive, 1);
+  const monthOf = (col: unknown) => sql<string>`to_char(${col}, 'YYYY-MM-01')`;
+
+  const [incomeRows, expenseRows, withdrawalRows, advanceRows] = await Promise.all([
+    db
+      .select({ month: monthOf(cashIncome.date), total: sql<string>`sum(${cashIncome.amount})` })
+      .from(cashIncome)
+      .where(and(gte(cashIncome.date, start), lt(cashIncome.date, end)))
+      .groupBy(sql`1`),
+    db
+      .select({ month: monthOf(expenses.spentOn), total: sql<string>`sum(${expenses.amount})` })
+      .from(expenses)
+      .leftJoin(paymentModes, eq(expenses.paymentModeId, paymentModes.id))
+      .where(
+        and(
+          gte(expenses.spentOn, start),
+          lt(expenses.spentOn, end),
+          or(isNull(expenses.paymentModeId), ilike(paymentModes.name, 'cash')),
+        ),
+      )
+      .groupBy(sql`1`),
+    db
+      .select({
+        month: monthOf(cashWithdrawals.date),
+        total: sql<string>`sum(${cashWithdrawals.amount})`,
+      })
+      .from(cashWithdrawals)
+      .where(and(gte(cashWithdrawals.date, start), lt(cashWithdrawals.date, end)))
+      .groupBy(sql`1`),
+    db
+      .select({
+        month: monthOf(cashAdvances.date),
+        type: cashAdvances.type,
+        total: sql<string>`sum(${cashAdvances.amount})`,
+      })
+      .from(cashAdvances)
+      .where(and(gte(cashAdvances.date, start), lt(cashAdvances.date, end)))
+      .groupBy(sql`1`, cashAdvances.type),
+  ]);
+
+  const flows = new Map<string, MonthCashFlows>();
+  const add = (month: string, key: keyof MonthCashFlows, total: string) => {
+    const f = flows.get(month) ?? { ...EMPTY_CASH_FLOWS };
+    f[key] += parseFloat(total);
+    flows.set(month, f);
+  };
+  for (const r of incomeRows) add(r.month, 'cashIn', r.total);
+  for (const r of expenseRows) add(r.month, 'cashExpenses', r.total);
+  for (const r of withdrawalRows) add(r.month, 'withdrawals', r.total);
+  for (const r of advanceRows) {
+    add(r.month, r.type === 'repayment' ? 'repayments' : 'advancesOut', r.total);
+  }
+  return flows;
+}
+
+/** "YYYY-MM-01" of the month before the given "YYYY-MM-01". */
+function prevMonthStart(monthStart: string): string {
+  return `${addDays(monthStart, -1).slice(0, 7)}-01`;
+}
+
+/** Assemble a month's physical-cash picture from loaded openings and flows. */
+function monthCash(
+  monthStart: string,
+  openings: Map<string, OpeningCash>,
+  flows: Map<string, MonthCashFlows>,
+): MonthCash {
+  const tracked = isOpeningCashTracked(monthStart.slice(0, 7));
+  const opening = tracked ? (openings.get(monthStart) ?? null) : null;
+  const monthFlows = flows.get(monthStart) ?? EMPTY_CASH_FLOWS;
+  const prev = prevMonthStart(monthStart);
+  const prevTracked = isOpeningCashTracked(prev.slice(0, 7));
+  return {
+    tracked,
+    opening,
+    check: checkOpeningCash(
+      opening?.amount ?? null,
+      prevTracked ? (openings.get(prev)?.amount ?? null) : null,
+      flows.get(prev) ?? EMPTY_CASH_FLOWS,
+    ),
+    flows: monthFlows,
+    expectedClosing: expectedClosingCash(opening?.amount ?? null, monthFlows),
+  };
+}
+
 function monthBounds(year: number, month: number) {
   const monthStart = `${year}-${pad2(month)}-01`;
   const nextMonthStart = month === 12 ? `${year + 1}-01-01` : `${year}-${pad2(month + 1)}-01`;
@@ -438,7 +599,12 @@ export async function getMonthlyAuditCalendar(
   const { monthStart, lastOfMonth } = monthBounds(year, month);
   const gridStart = weekStartOf(monthStart);
   const gridEnd = weekEndOf(lastOfMonth);
-  const days = await loadAuditDays(gridStart, gridEnd);
+  const prev = prevMonthStart(monthStart);
+  const [days, openingRows, flows] = await Promise.all([
+    loadAuditDays(gridStart, gridEnd),
+    loadOpeningCash(prev, monthStart),
+    loadCashFlows(prev, lastOfMonth),
+  ]);
 
   const weeks: AuditDay[][] = [];
   for (let i = 0; i < days.length; i += 7) {
@@ -457,6 +623,7 @@ export async function getMonthlyAuditCalendar(
     year,
     month,
     monthLabel: monthLabelOf(monthStart),
+    cash: monthCash(monthStart, openingRows, flows),
     today: phDateStr(),
     weeks,
     totals: summarizeAuditDays(monthDays, phDateStr()),
@@ -467,6 +634,7 @@ export interface AuditMonthSummary {
   year: number;
   month: number;
   monthLabel: string;
+  cash: MonthCash;
   summary: AuditSummary;
 }
 
@@ -488,7 +656,11 @@ export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSumm
   const oldest = months[months.length - 1] ?? { year: cy, month: cm };
   const rangeStart = monthBounds(oldest.year, oldest.month).monthStart;
   const rangeEnd = monthBounds(cy, cm).lastOfMonth;
-  const days = await loadAuditDays(rangeStart, rangeEnd);
+  const [days, openingRows, flows] = await Promise.all([
+    loadAuditDays(rangeStart, rangeEnd),
+    loadOpeningCash(prevMonthStart(rangeStart), monthBounds(cy, cm).monthStart),
+    loadCashFlows(prevMonthStart(rangeStart), rangeEnd),
+  ]);
 
   return months.map(({ year, month }) => {
     const prefix = `${year}-${pad2(month)}-`;
@@ -497,6 +669,7 @@ export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSumm
       year,
       month,
       monthLabel: monthLabelOf(monthStart),
+      cash: monthCash(monthStart, openingRows, flows),
       summary: summarizeAuditDays(
         days.filter((d) => d.date.startsWith(prefix)),
         today,

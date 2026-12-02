@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   type AuditDayFigures,
   auditDayStatus,
+  checkOpeningCash,
+  EMPTY_CASH_FLOWS,
+  expectedClosingCash,
   isFullyAccounted,
+  isOpeningCashTracked,
+  type MonthCashFlows,
+  netCashChange,
   summarizeAuditDays,
 } from './audit';
 
@@ -75,5 +81,64 @@ describe('summarizeAuditDays', () => {
       TODAY,
     );
     expect(isFullyAccounted(s)).toBe(true);
+  });
+});
+
+describe('physical cash', () => {
+  const flows = {
+    cashIn: 10_000,
+    cashExpenses: 3_000,
+    withdrawals: 2_000,
+    advancesOut: 500,
+    repayments: 200,
+  } satisfies MonthCashFlows;
+
+  it('nets cash in and repayments against expenses, withdrawals and advances', () => {
+    expect(netCashChange(flows)).toBe(4_700);
+  });
+
+  it('expects opening + net change at month end', () => {
+    expect(expectedClosingCash(5_000, flows)).toBe(9_700);
+    expect(expectedClosingCash(null, flows)).toBeNull();
+  });
+
+  it('matches when the new count equals what the records expect', () => {
+    expect(checkOpeningCash(9_700, 5_000, flows)).toEqual({
+      status: 'match',
+      expected: 9_700,
+      difference: 0,
+    });
+  });
+
+  it('flags missing cash as short', () => {
+    expect(checkOpeningCash(9_200, 5_000, flows)).toEqual({
+      status: 'short',
+      expected: 9_700,
+      difference: -500,
+    });
+  });
+
+  it('flags unexplained extra cash as over', () => {
+    expect(checkOpeningCash(10_000, 5_000, flows)).toMatchObject({
+      status: 'over',
+      difference: 300,
+    });
+  });
+
+  it('cannot verify without a previous count, or before counting', () => {
+    expect(checkOpeningCash(9_700, null, flows)).toEqual({ status: 'no-baseline' });
+    expect(checkOpeningCash(null, 5_000, flows)).toEqual({ status: 'not-set' });
+  });
+
+  it('treats an empty month as no change', () => {
+    expect(netCashChange(EMPTY_CASH_FLOWS)).toBe(0);
+  });
+});
+
+describe('isOpeningCashTracked', () => {
+  it('starts with December 2026 and leaves earlier months alone', () => {
+    expect(isOpeningCashTracked('2026-11')).toBe(false);
+    expect(isOpeningCashTracked('2026-12')).toBe(true);
+    expect(isOpeningCashTracked('2027-01')).toBe(true);
   });
 });

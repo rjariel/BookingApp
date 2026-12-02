@@ -141,6 +141,13 @@
       "when": 1792648488714,
       "tag": "0019_motionless_the_executioner",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796198513513,
+      "tag": "0020_sour_chat",
+      "breakpoints": true
     }
   ]
 }

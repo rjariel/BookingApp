@@ -95,3 +95,81 @@ export function isFullyAccounted(summary: AuditSummary): boolean {
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+// ── Physical cash in the studio ──────────────────────────────────────────
+
+/**
+ * Opening-cash tracking starts with this month ("YYYY-MM"). Earlier months
+ * predate the feature: they're left as-is, aren't flagged as "not set", and
+ * can't be given an opening count. The first tracked month is the baseline,
+ * so its own count has nothing to be verified against.
+ */
+export const OPENING_CASH_START_MONTH = '2026-12';
+
+/** Whether opening cash applies to the given month ("YYYY-MM"). */
+export function isOpeningCashTracked(month: string): boolean {
+  return month >= OPENING_CASH_START_MONTH;
+}
+
+/** Cash that physically entered or left the studio during a month. */
+export interface MonthCashFlows {
+  /** Cash Income log entries (manually recorded by whoever collected it). */
+  cashIn: number;
+  /** Expenses paid in cash (or with no payment mode recorded). */
+  cashExpenses: number;
+  /** Cash withdrawals (e.g. owners taking cash out). */
+  withdrawals: number;
+  /** Staff cash advances paid out of the drawer. */
+  advancesOut: number;
+  /** Staff repayments of advances put back into the drawer. */
+  repayments: number;
+}
+
+export const EMPTY_CASH_FLOWS: MonthCashFlows = {
+  cashIn: 0,
+  cashExpenses: 0,
+  withdrawals: 0,
+  advancesOut: 0,
+  repayments: 0,
+};
+
+/** Net change in physical cash over the month (positive = more cash in the studio). */
+export function netCashChange(f: MonthCashFlows): number {
+  return round2(f.cashIn + f.repayments - f.cashExpenses - f.withdrawals - f.advancesOut);
+}
+
+/**
+ * Cash that should be in the studio at the end of a month: the counted
+ * opening cash plus the month's net cash movement. Null when the month has
+ * no opening count to start from.
+ */
+export function expectedClosingCash(opening: number | null, f: MonthCashFlows): number | null {
+  return opening === null ? null : round2(opening + netCashChange(f));
+}
+
+export type OpeningCheck =
+  | { status: 'match'; expected: number; difference: 0 }
+  | { status: 'over' | 'short'; expected: number; difference: number }
+  /** No previous-month opening count, so there's nothing to verify against. */
+  | { status: 'no-baseline' }
+  /** This month's opening cash hasn't been counted yet. */
+  | { status: 'not-set' };
+
+/**
+ * Verify a month's counted opening cash against what the previous month's
+ * records say should be there (previous opening + previous month's net cash
+ * movement). `difference` is counted − expected: positive means more cash
+ * than the records explain, negative means cash is missing.
+ */
+export function checkOpeningCash(
+  counted: number | null,
+  previousOpening: number | null,
+  previousFlows: MonthCashFlows,
+): OpeningCheck {
+  if (counted === null) return { status: 'not-set' };
+  const expected = expectedClosingCash(previousOpening, previousFlows);
+  if (expected === null) return { status: 'no-baseline' };
+  const difference = round2(counted - expected);
+  if (Math.abs(difference) < VARIANCE_EPSILON) return { status: 'match', expected, difference: 0 };
+  return { status: difference > 0 ? 'over' : 'short', expected, difference };
+}

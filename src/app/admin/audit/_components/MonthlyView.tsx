@@ -1,6 +1,6 @@
 'use client';
 
-import type { AuditMonthSummary } from '@/lib/services/reports';
+import type { AuditMonthSummary, MonthCash } from '@/lib/services/reports';
 import { AccountedBadge, fmt, fmtExpenses, issueFlag, td, th } from './shared';
 
 /** Last 12 months, current first. Clicking a month opens it in the daily calendar. */
@@ -29,6 +29,7 @@ export function MonthlyView({
         <thead>
           <tr className="border-b border-zinc-200 dark:border-zinc-800">
             <th className={th}>Month</th>
+            <th className={th}>Opening cash</th>
             <th className={th}>Income</th>
             <th className={th}>Expenses</th>
             <th className={th}>Net sales</th>
@@ -52,6 +53,9 @@ export function MonthlyView({
                   {m.monthLabel}
                 </button>
               </td>
+              <td className={td}>
+                <OpeningCashCell cash={m.cash} />
+              </td>
               <td className={td}>{fmt(m.summary.income)}</td>
               <td className={td}>{fmtExpenses(m.summary.expenses)}</td>
               <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
@@ -68,6 +72,7 @@ export function MonthlyView({
         <tfoot>
           <tr className="border-t-2 border-zinc-200 dark:border-zinc-700">
             <td className={`${td} font-semibold`}>Last 12 months</td>
+            <td className={td} />
             <td className={td}>{fmt(year.income)}</td>
             <td className={td}>{fmtExpenses(year.expenses)}</td>
             <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
@@ -80,8 +85,33 @@ export function MonthlyView({
         </tfoot>
       </table>
       <p className="mt-3 text-xs text-zinc-500">
-        Net sales = Income (from bookings) − Expenses. Click a month to see its days.
+        Opening cash is the physical cash counted in the studio on the 1st of each month (tracked
+        from December 2026), checked against the previous month's records. Net sales = Income (from
+        bookings) − Expenses. Click a month to see its days.
       </p>
     </div>
+  );
+}
+
+/** Opening count plus its check result; months before tracking show a dash. */
+function OpeningCashCell({ cash }: { cash: MonthCash }) {
+  if (!cash.tracked) return <span className="text-zinc-400">—</span>;
+  if (!cash.opening) {
+    return <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Not set</span>;
+  }
+  const { check } = cash;
+  return (
+    <span className="inline-flex flex-col items-end">
+      <span>{fmt(cash.opening.amount)}</span>
+      {check.status === 'match' && (
+        <span className="text-[11px] text-emerald-600 dark:text-emerald-400">✓ matches</span>
+      )}
+      {(check.status === 'short' || check.status === 'over') && (
+        <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
+          ⚠ {check.status === 'short' ? '−' : '+'}
+          {fmt(Math.abs(check.difference))}
+        </span>
+      )}
+    </span>
   );
 }

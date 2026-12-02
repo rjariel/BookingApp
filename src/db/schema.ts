@@ -296,6 +296,22 @@ export const stockLedger = pgTable('stock_ledger', {
 
 // ── Cash Flow ─────────────────────────────────────────────────────────
 // One report per staff per day — their EOD cash count.
+// Physical cash counted in the studio at the start of each month — the
+// base the owners audit that month against. One row per month; `month` is
+// always the 1st of the month (PH calendar). Set by an admin on the Audit page.
+export const monthlyOpeningCash = pgTable('monthly_opening_cash', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  month: date('month').notNull().unique(),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  notes: text('notes'),
+  setBy: uuid('set_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
 export const cashReports = pgTable('cash_reports', {
   id: uuid('id').primaryKey().defaultRandom(),
   date: date('date').notNull(),

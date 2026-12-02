@@ -9,6 +9,7 @@ import {
 } from '@/lib/services/reports';
 import { DailyView } from './DailyView';
 import { MonthlyView } from './MonthlyView';
+import { OpeningCash } from './OpeningCash';
 import { AutoIcon, PeriodSummary } from './shared';
 import { WeeklyView } from './WeeklyView';
 
@@ -29,7 +30,7 @@ function recentMonthOptions(): { year: number; month: number; label: string }[] 
   });
 }
 
-export function AuditClient() {
+export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
   const today = new Date();
   const monthOptions = recentMonthOptions();
   const [view, setView] = useState<View>('daily');
@@ -39,22 +40,38 @@ export function AuditClient() {
   const [calendar, setCalendar] = useState<MonthlyAuditCalendar | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [months, setMonths] = useState<AuditMonthSummary[] | null>(null);
+  // Bumped after saving opening cash, to refetch the month.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadError, setLoadError] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is a refetch trigger (bumped after saving opening cash)
   useEffect(() => {
     const [y, m] = auditPeriod.split('-').map(Number);
     if (!y || !m) return;
-    setCalendar(null);
-    getMonthlyAuditCalendar(y, m).then((cal) => {
-      setCalendar(cal);
-      // Preselect today when viewing the current month; otherwise nothing.
-      const hasToday = cal.weeks.some((w) => w.some((d) => d.inMonth && d.date === cal.today));
-      setSelectedDate(hasToday ? cal.today : null);
-    });
-  }, [auditPeriod]);
+    setLoadError(false);
+    getMonthlyAuditCalendar(y, m)
+      .then((cal) => {
+        setCalendar((prev) => {
+          // Preselect today on a fresh month load; keep the selection on a reload.
+          if (!prev || prev.year !== cal.year || prev.month !== cal.month) {
+            const hasToday = cal.weeks.some((w) =>
+              w.some((d) => d.inMonth && d.date === cal.today),
+            );
+            setSelectedDate(hasToday ? cal.today : null);
+          }
+          return cal;
+        });
+      })
+      .catch(() => setLoadError(true));
+  }, [auditPeriod, reloadKey]);
 
   // Monthly summaries are only fetched the first time the Monthly tab opens.
   useEffect(() => {
-    if (view === 'monthly' && !months) getAuditMonthSummaries(12).then(setMonths);
+    if (view === 'monthly' && !months) {
+      getAuditMonthSummaries(12)
+        .then(setMonths)
+        .catch(() => setLoadError(true));
+    }
   }, [view, months]);
 
   const openWeek = (date: string) => {
@@ -121,13 +138,42 @@ export function AuditClient() {
           moved but no report was filed.
         </p>
 
-        {view === 'monthly' ? (
+        {loadError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-red-600 dark:text-red-400">
+              Couldn't load the audit. The database may be waking up — try again.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMonths(null);
+                setReloadKey((k) => k + 1);
+              }}
+              className="rounded-md border border-zinc-300 px-3 py-1 font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              Retry
+            </button>
+          </div>
+        ) : view === 'monthly' ? (
           <MonthlyView months={months} onOpenMonth={openMonth} />
         ) : !calendar ? (
           <p className="text-sm text-zinc-400">Loading…</p>
         ) : (
           <>
-            <div className="mb-5">
+            <div className="mb-5 space-y-3">
+              <OpeningCash
+                key={`${calendar.year}-${calendar.month}`}
+                year={calendar.year}
+                month={calendar.month}
+                monthLabel={calendar.monthLabel}
+                today={calendar.today}
+                cash={calendar.cash}
+                isAdmin={isAdmin}
+                onSaved={() => {
+                  setReloadKey((k) => k + 1);
+                  setMonths(null);
+                }}
+              />
               <PeriodSummary title={`${calendar.monthLabel} total`} summary={calendar.totals} />
             </div>
             {view === 'daily' ? (

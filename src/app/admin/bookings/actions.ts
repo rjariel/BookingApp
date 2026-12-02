@@ -19,6 +19,7 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { isRebookable } from '@/lib/booking-rules';
+import { requireModule } from '@/lib/permissions';
 import { calcBookingTotal, rebookingDeposit } from '@/lib/pricing';
 import { phMonthBounds } from '@/lib/timezone';
 
@@ -111,6 +112,7 @@ const rebookSchema = z.object({
 // ── createClient (inline) ──────────────────────────────────────────────
 
 export async function createClient(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('bookings');
   const actorId = await getActorId();
   const name = (formData.get('name') as string | null)?.trim() ?? '';
   const phone = (formData.get('phone') as string | null)?.trim() || null;
@@ -140,6 +142,7 @@ export async function createClient(formData: FormData): Promise<ActionResult<{ i
 // ── createBooking ──────────────────────────────────────────────────────
 
 export async function createBooking(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('bookings');
   const actorId = await getActorId();
 
   const raw = createBookingSchema.safeParse({
@@ -379,6 +382,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
 // ── updateBookingStatus ────────────────────────────────────────────────
 
 export async function updateBookingStatus(id: string, newStatus: string): Promise<ActionResult> {
+  await requireModule('bookings');
   const session = await auth();
   const actorId = session?.user?.id ?? null;
 
@@ -438,6 +442,7 @@ export async function updateBookingStatus(id: string, newStatus: string): Promis
 // ── updateBookingNotes ─────────────────────────────────────────────────
 
 export async function updateBookingNotes(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('bookings');
   const actorId = await getActorId();
   const notes = (formData.get('notes') as string | null)?.trim() || null;
 
@@ -470,6 +475,7 @@ const updatePaymentSchema = z.object({
 });
 
 export async function updateBookingPayment(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('bookings');
   const actorId = await getActorId();
 
   const raw = updatePaymentSchema.safeParse({
@@ -543,6 +549,7 @@ export async function updateBookingAddonsPayment(
   id: string,
   formData: FormData,
 ): Promise<ActionResult> {
+  await requireModule('bookings');
   const actorId = await getActorId();
 
   const raw = updateAddonsPaymentSchema.safeParse({
@@ -628,6 +635,7 @@ const updateAddonsSchema = z.object({
 });
 
 export async function updateBookingAddons(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('bookings');
   const actorId = await getActorId();
 
   const raw = updateAddonsSchema.safeParse({
@@ -749,6 +757,7 @@ export async function updateBookingPackage(
   id: string,
   newPackageId: string,
 ): Promise<ActionResult> {
+  await requireModule('bookings');
   const actorId = await getActorId();
 
   const [booking] = await db
@@ -838,6 +847,7 @@ export async function rebookBooking(
   originalId: string,
   formData: FormData,
 ): Promise<ActionResult<{ id: string }>> {
+  await requireModule('bookings');
   const session = await auth();
   if (!session?.user || !['admin', 'staff'].includes(session.user.role)) {
     return { ok: false, error: 'Unauthorized. Only admins and staff can rebook.' };

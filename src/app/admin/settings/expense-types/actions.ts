@@ -7,6 +7,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { expenseTypes } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { requireModule } from '@/lib/permissions';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -21,6 +22,7 @@ const typeSchema = z.object({
 });
 
 export async function createExpenseType(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('expense_types');
   const actorId = await getActorId();
   if (!actorId) return { ok: false, error: 'Authentication required.' };
 
@@ -53,6 +55,7 @@ export async function createExpenseType(formData: FormData): Promise<ActionResul
 }
 
 export async function updateExpenseType(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('expense_types');
   const actorId = await getActorId();
   if (!actorId) return { ok: false, error: 'Authentication required.' };
 
@@ -87,6 +90,7 @@ export async function updateExpenseType(id: string, formData: FormData): Promise
 }
 
 export async function toggleExpenseType(id: string, active: boolean): Promise<ActionResult> {
+  await requireModule('expense_types');
   const actorId = await getActorId();
   if (!actorId) return { ok: false, error: 'Authentication required.' };
 
@@ -114,6 +118,7 @@ export async function toggleInventoryPurchaseFlag(
   id: string,
   isInventoryPurchase: boolean,
 ): Promise<ActionResult> {
+  await requireModule('expense_types');
   const actorId = await getActorId();
   if (!actorId) return { ok: false, error: 'Authentication required.' };
 

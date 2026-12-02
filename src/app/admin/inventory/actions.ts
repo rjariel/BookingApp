@@ -7,6 +7,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { inventoryItems, stockLedger } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { requireModule } from '@/lib/permissions';
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -44,6 +45,7 @@ export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error:
 // ── createItem ─────────────────────────────────────────────────────────
 
 export async function createItem(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('inventory');
   const actorId = await getActorId();
   const parsed = itemSchema.safeParse({
     name: formData.get('name'),
@@ -91,6 +93,7 @@ export async function createItem(formData: FormData): Promise<ActionResult<{ id:
 // ── updateItem ─────────────────────────────────────────────────────────
 
 export async function updateItem(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('inventory');
   const actorId = await getActorId();
   const parsed = itemSchema.safeParse({
     name: formData.get('name'),
@@ -146,6 +149,7 @@ export async function updateItem(id: string, formData: FormData): Promise<Action
 // ── toggleActive ───────────────────────────────────────────────────────
 
 export async function toggleActive(id: string, active: boolean): Promise<ActionResult> {
+  await requireModule('inventory');
   const actorId = await getActorId();
 
   await db.update(inventoryItems).set({ active }).where(eq(inventoryItems.id, id));
@@ -165,6 +169,7 @@ export async function toggleActive(id: string, active: boolean): Promise<ActionR
 // ── adjustStock ────────────────────────────────────────────────────────
 
 export async function adjustStock(formData: FormData): Promise<ActionResult> {
+  await requireModule('inventory');
   const actorId = await getActorId();
 
   const parsed = adjustSchema.safeParse({

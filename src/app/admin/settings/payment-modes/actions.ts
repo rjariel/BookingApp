@@ -7,6 +7,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { paymentModes } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { requireModule } from '@/lib/permissions';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -20,6 +21,7 @@ const modeSchema = z.object({
 });
 
 export async function createPaymentMode(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('payment_modes');
   const actorId = await getActorId();
   const raw = modeSchema.safeParse({ name: formData.get('name') });
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
@@ -44,6 +46,7 @@ export async function createPaymentMode(formData: FormData): Promise<ActionResul
 }
 
 export async function updatePaymentMode(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('payment_modes');
   const actorId = await getActorId();
   const raw = modeSchema.safeParse({ name: formData.get('name') });
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
@@ -70,6 +73,7 @@ export async function updatePaymentMode(id: string, formData: FormData): Promise
 }
 
 export async function togglePaymentMode(id: string, active: boolean): Promise<ActionResult> {
+  await requireModule('payment_modes');
   const actorId = await getActorId();
 
   const [existing] = await db

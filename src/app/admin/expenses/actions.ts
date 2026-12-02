@@ -7,6 +7,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { expenses, expenseTypes, inventoryItems, stockLedger } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { requireModule } from '@/lib/permissions';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -27,6 +28,7 @@ const expenseSchema = z.object({
 });
 
 export async function createExpense(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('expenses');
   const actorId = await getActorId();
   if (!actorId) return { ok: false, error: 'Authentication required.' };
 

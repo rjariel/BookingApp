@@ -7,6 +7,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { addons } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { requireModule } from '@/lib/permissions';
 
 async function getActorId(): Promise<string | null> {
   const session = await auth();
@@ -26,6 +27,7 @@ export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error:
 // ── createAddon ────────────────────────────────────────────────────────
 
 export async function createAddon(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  await requireModule('addons');
   const actorId = await getActorId();
   const parsed = addonSchema.safeParse({
     name: formData.get('name'),
@@ -57,6 +59,7 @@ export async function createAddon(formData: FormData): Promise<ActionResult<{ id
 // ── updateAddon ────────────────────────────────────────────────────────
 
 export async function updateAddon(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('addons');
   const actorId = await getActorId();
   const parsed = addonSchema.safeParse({
     name: formData.get('name'),
@@ -95,6 +98,7 @@ export async function updateAddon(id: string, formData: FormData): Promise<Actio
 // ── toggleAddonActive ──────────────────────────────────────────────────
 
 export async function toggleAddonActive(id: string, active: boolean): Promise<ActionResult> {
+  await requireModule('addons');
   const actorId = await getActorId();
 
   await db.update(addons).set({ active }).where(eq(addons.id, id));

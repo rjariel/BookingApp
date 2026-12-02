@@ -33,6 +33,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/expenses', label: 'Expenses', module: 'expenses' },
       { href: '/admin/cashflow', label: 'Cash Flow', module: 'cashflow' },
       { href: '/admin/reports', label: 'Reports', module: 'cashflow' },
+      { href: '/admin/audit', label: 'Audit', module: 'cashflow' },
     ],
   },
 ];

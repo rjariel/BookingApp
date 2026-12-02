@@ -1,0 +1,87 @@
+'use client';
+
+import type { AuditMonthSummary } from '@/lib/services/reports';
+import { AccountedBadge, fmt, fmtExpenses, issueFlag, td, th } from './shared';
+
+/** Last 12 months, current first. Clicking a month opens it in the daily calendar. */
+export function MonthlyView({
+  months,
+  onOpenMonth,
+}: {
+  months: AuditMonthSummary[] | null;
+  onOpenMonth: (year: number, month: number) => void;
+}) {
+  if (!months) return <p className="text-sm text-zinc-400">Loading…</p>;
+
+  const year = months.reduce(
+    (acc, m) => ({
+      income: acc.income + m.summary.income,
+      expenses: acc.expenses + m.summary.expenses,
+      net: acc.net + m.summary.net,
+      reported: acc.reported + m.summary.reported,
+    }),
+    { income: 0, expenses: 0, net: 0, reported: 0 },
+  );
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] text-sm">
+        <thead>
+          <tr className="border-b border-zinc-200 dark:border-zinc-800">
+            <th className={th}>Month</th>
+            <th className={th}>Income</th>
+            <th className={th}>Expenses</th>
+            <th className={th}>Net sales</th>
+            <th className={th}>Reported EOD</th>
+            <th className={th}>EOD vs income</th>
+            <th className={`${th} !text-left`}>Accounted</th>
+          </tr>
+        </thead>
+        <tbody>
+          {months.map((m) => (
+            <tr
+              key={`${m.year}-${m.month}`}
+              className="border-b border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800/70 dark:hover:bg-zinc-800/40"
+            >
+              <td className={td}>
+                <button
+                  type="button"
+                  onClick={() => onOpenMonth(m.year, m.month)}
+                  className="font-medium text-zinc-900 underline-offset-2 hover:underline dark:text-zinc-100"
+                >
+                  {m.monthLabel}
+                </button>
+              </td>
+              <td className={td}>{fmt(m.summary.income)}</td>
+              <td className={td}>{fmtExpenses(m.summary.expenses)}</td>
+              <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
+                {fmt(m.summary.net)}
+              </td>
+              <td className={td}>{fmt(m.summary.reported)}</td>
+              <td className={td}>{issueFlag(m.summary.variance)}</td>
+              <td className={`${td} !text-left`}>
+                <AccountedBadge summary={m.summary} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-zinc-200 dark:border-zinc-700">
+            <td className={`${td} font-semibold`}>Last 12 months</td>
+            <td className={td}>{fmt(year.income)}</td>
+            <td className={td}>{fmtExpenses(year.expenses)}</td>
+            <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
+              {fmt(year.net)}
+            </td>
+            <td className={td}>{fmt(year.reported)}</td>
+            <td className={td} />
+            <td className={td} />
+          </tr>
+        </tfoot>
+      </table>
+      <p className="mt-3 text-xs text-zinc-500">
+        Net sales = Income (from bookings) − Expenses. Click a month to see its days.
+      </p>
+    </div>
+  );
+}

@@ -1,5 +1,9 @@
 'use server';
 
+// Every exported function here is a Server Action, callable from the browser,
+// so each one must gate on requireModule() itself. Internal helpers stay
+// unexported so they aren't exposed as endpoints.
+
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
@@ -11,6 +15,8 @@ import {
   expenseTypes,
   packages,
 } from '@/db/schema';
+import { type AuditSummary, summarizeAuditDays } from '@/lib/audit';
+import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
 export interface ReportSummary {
@@ -37,7 +43,7 @@ export interface DailyTrend {
 /**
  * Get total income (completed + paid bookings) for a given month.
  */
-export async function getMonthlyIncome(year: number, month: number): Promise<number> {
+async function getMonthlyIncome(year: number, month: number): Promise<number> {
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
@@ -61,7 +67,7 @@ export async function getMonthlyIncome(year: number, month: number): Promise<num
 /**
  * Get total expenses (expenses + cash withdrawals) for a given month.
  */
-export async function getMonthlyExpenses(year: number, month: number): Promise<number> {
+async function getMonthlyExpenses(year: number, month: number): Promise<number> {
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
@@ -89,7 +95,7 @@ export async function getMonthlyExpenses(year: number, month: number): Promise<n
  * Calculate total salary costs for the month based on employee profiles.
  * Only counts active employees (those with salary set).
  */
-export async function getMonthlySalaries(_year: number, _month: number): Promise<number> {
+async function getMonthlySalaries(_year: number, _month: number): Promise<number> {
   const employees = await db
     .select()
     .from(employeeProfiles)
@@ -120,6 +126,8 @@ export async function getMonthlySalaries(_year: number, _month: number): Promise
  * Get bookings breakdown by package for the month.
  */
 export async function getPackagesTally(year: number, month: number): Promise<PackageTally[]> {
+  await requireModule('cashflow');
+
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
@@ -153,6 +161,8 @@ export async function getPackagesTally(year: number, month: number): Promise<Pac
  * Get daily income/expense trends for the month (for charting).
  */
 export async function getMonthlyTrend(year: number, month: number): Promise<DailyTrend[]> {
+  await requireModule('cashflow');
+
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
@@ -212,7 +222,7 @@ export async function getMonthlyTrend(year: number, month: number): Promise<Dail
 /**
  * Calculate forecasted month-end income based on daily average.
  */
-export async function getMonthlyForecast(year: number, month: number): Promise<number> {
+async function getMonthlyForecast(year: number, month: number): Promise<number> {
   const income = await getMonthlyIncome(year, month);
   const today = new Date();
 
@@ -237,6 +247,8 @@ export async function getMonthlyForecast(year: number, month: number): Promise<n
  * Get complete monthly report summary.
  */
 export async function getMonthlyReport(year: number, month: number): Promise<ReportSummary> {
+  await requireModule('cashflow');
+
   const [income, monthlyExpenses, salaries] = await Promise.all([
     getMonthlyIncome(year, month),
     getMonthlyExpenses(year, month),
@@ -277,8 +289,10 @@ export interface MonthlyAuditCalendar {
   year: number;
   month: number;
   monthLabel: string;
+  /** Today as "YYYY-MM-DD" in PH time, for day statuses on the client. */
+  today: string;
   weeks: AuditDay[][];
-  totals: { income: number; expenses: number; net: number; reported: number; variance: number };
+  totals: AuditSummary;
 }
 
 function pad2(n: number): string {
@@ -314,28 +328,19 @@ function weekEndOf(dateStr: string): string {
 }
 
 /**
- * Full-month calendar (Monday–Sunday rows, PH time) audit view. Padding
- * days from the adjacent month fill out the first/last week (marked
- * `inMonth: false`) so the grid is always complete rows. Income is
- * auto-computed from bookings (packages + add-ons, any payment mode),
- * bucketed by the date each payment was taken (`createdAt`), so an advance
- * booking's deposit lands on the day it was paid. Expenses pulls every
- * Expenses-module entry regardless of type, so Shopee/Lazada purchases,
- * salary, utilities, etc. are all included, broken down per item.
- * `variance` is Reported EOD minus Income — flagged in the UI when it's
- * non-zero. Totals only count days within the selected month.
+ * Per-day audit figures for every date in [start, endInclusive] (PH calendar
+ * dates). Income is auto-computed from bookings (packages + add-ons, any
+ * payment mode), bucketed by the date each payment was taken (`createdAt`),
+ * so an advance booking's deposit lands on the day it was paid. Expenses
+ * pulls every Expenses-module entry regardless of type, so Shopee/Lazada
+ * purchases, salary, utilities, etc. are all included, broken down per item.
+ * `variance` is Reported EOD minus Income (null when no report was filed).
  */
-export async function getMonthlyAuditCalendar(
-  year: number,
-  month: number,
-): Promise<MonthlyAuditCalendar> {
-  const monthStart = `${year}-${pad2(month)}-01`;
-  const nextMonthStart = month === 12 ? `${year + 1}-01-01` : `${year}-${pad2(month + 1)}-01`;
-  const lastOfMonth = addDays(nextMonthStart, -1);
-
-  const gridStart = weekStartOf(monthStart);
-  const gridEnd = weekEndOf(lastOfMonth);
-  const gridEndExclusive = addDays(gridEnd, 1);
+async function loadAuditDays(
+  start: string,
+  endInclusive: string,
+): Promise<Omit<AuditDay, 'dayNumber' | 'inMonth'>[]> {
+  const endExclusive = addDays(endInclusive, 1);
 
   const [bookingRows, expenseRows, reportRows] = await Promise.all([
     db
@@ -344,8 +349,8 @@ export async function getMonthlyAuditCalendar(
       .where(
         and(
           sql`${bookings.status} IN ('completed','confirmed')`,
-          gte(bookings.createdAt, new Date(`${gridStart}T00:00:00+08:00`)),
-          lt(bookings.createdAt, new Date(`${gridEndExclusive}T00:00:00+08:00`)),
+          gte(bookings.createdAt, new Date(`${start}T00:00:00+08:00`)),
+          lt(bookings.createdAt, new Date(`${endExclusive}T00:00:00+08:00`)),
         ),
       ),
     db
@@ -357,11 +362,11 @@ export async function getMonthlyAuditCalendar(
       })
       .from(expenses)
       .innerJoin(expenseTypes, eq(expenses.expenseTypeId, expenseTypes.id))
-      .where(and(gte(expenses.spentOn, gridStart), lt(expenses.spentOn, gridEndExclusive))),
+      .where(and(gte(expenses.spentOn, start), lt(expenses.spentOn, endExclusive))),
     db
       .select({ date: cashReports.date, amountReported: cashReports.amountReported })
       .from(cashReports)
-      .where(and(gte(cashReports.date, gridStart), lt(cashReports.date, gridEndExclusive))),
+      .where(and(gte(cashReports.date, start), lt(cashReports.date, endExclusive))),
   ]);
 
   const dailyIncome = new Map<string, number>();
@@ -387,46 +392,115 @@ export async function getMonthlyAuditCalendar(
     );
   }
 
-  const weeks: AuditDay[][] = [];
-  let cursor = gridStart;
-  while (cursor <= gridEnd) {
-    const week: AuditDay[] = [];
-    for (let i = 0; i < 7; i++) {
-      const date = cursor;
-      const income = dailyIncome.get(date) ?? 0;
-      const dayExpenses = dailyExpenses.get(date) ?? 0;
-      const reported = dailyReported.has(date) ? (dailyReported.get(date) ?? 0) : null;
-      week.push({
-        date,
-        dayNumber: Number(date.slice(8, 10)),
-        inMonth: date >= monthStart && date <= lastOfMonth,
-        income,
-        expenses: dayExpenses,
-        expenseItems: dailyExpenseItems.get(date) ?? [],
-        reported,
-        variance: reported === null ? null : reported - income,
-      });
-      cursor = addDays(cursor, 1);
-    }
-    weeks.push(week);
+  const days: Omit<AuditDay, 'dayNumber' | 'inMonth'>[] = [];
+  for (let date = start; date <= endInclusive; date = addDays(date, 1)) {
+    const income = dailyIncome.get(date) ?? 0;
+    const reported = dailyReported.has(date) ? (dailyReported.get(date) ?? 0) : null;
+    days.push({
+      date,
+      income,
+      expenses: dailyExpenses.get(date) ?? 0,
+      expenseItems: dailyExpenseItems.get(date) ?? [],
+      reported,
+      variance: reported === null ? null : reported - income,
+    });
   }
+  return days;
+}
 
-  const monthDays = weeks.flat().filter((d) => d.inMonth);
-  const income = monthDays.reduce((sum, d) => sum + d.income, 0);
-  const exp = monthDays.reduce((sum, d) => sum + d.expenses, 0);
-  const reported = monthDays.reduce((sum, d) => sum + (d.reported ?? 0), 0);
+function monthBounds(year: number, month: number) {
+  const monthStart = `${year}-${pad2(month)}-01`;
+  const nextMonthStart = month === 12 ? `${year + 1}-01-01` : `${year}-${pad2(month + 1)}-01`;
+  return { monthStart, lastOfMonth: addDays(nextMonthStart, -1) };
+}
 
-  const monthLabel = new Intl.DateTimeFormat('en-PH', {
+function monthLabelOf(monthStart: string): string {
+  return new Intl.DateTimeFormat('en-PH', {
     timeZone: PH_TIMEZONE,
     month: 'long',
     year: 'numeric',
   }).format(new Date(`${monthStart}T12:00:00+08:00`));
+}
+
+/**
+ * Full-month calendar (Monday–Sunday rows, PH time) audit view. Padding
+ * days from the adjacent month fill out the first/last week (marked
+ * `inMonth: false`, but with real figures) so each row is a complete
+ * Mon–Sun week — the weekly view totals those rows. `totals` only counts
+ * days within the selected month.
+ */
+export async function getMonthlyAuditCalendar(
+  year: number,
+  month: number,
+): Promise<MonthlyAuditCalendar> {
+  await requireModule('cashflow');
+
+  const { monthStart, lastOfMonth } = monthBounds(year, month);
+  const gridStart = weekStartOf(monthStart);
+  const gridEnd = weekEndOf(lastOfMonth);
+  const days = await loadAuditDays(gridStart, gridEnd);
+
+  const weeks: AuditDay[][] = [];
+  for (let i = 0; i < days.length; i += 7) {
+    weeks.push(
+      days.slice(i, i + 7).map((d) => ({
+        ...d,
+        dayNumber: Number(d.date.slice(8, 10)),
+        inMonth: d.date >= monthStart && d.date <= lastOfMonth,
+      })),
+    );
+  }
+
+  const monthDays = weeks.flat().filter((d) => d.inMonth);
 
   return {
     year,
     month,
-    monthLabel,
+    monthLabel: monthLabelOf(monthStart),
+    today: phDateStr(),
     weeks,
-    totals: { income, expenses: exp, net: income - exp, reported, variance: reported - income },
+    totals: summarizeAuditDays(monthDays, phDateStr()),
   };
+}
+
+export interface AuditMonthSummary {
+  year: number;
+  month: number;
+  monthLabel: string;
+  summary: AuditSummary;
+}
+
+/**
+ * One audit summary per month for the last `count` months (current month
+ * first), for the Audit page's monthly view. One query per table over the
+ * whole range.
+ */
+export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSummary[]> {
+  await requireModule('cashflow');
+
+  const today = phDateStr();
+  const [cy, cm] = today.split('-').map(Number) as [number, number];
+  const months = Array.from({ length: count }, (_, i) => {
+    const idx = cy * 12 + (cm - 1) - i;
+    return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
+  });
+
+  const oldest = months[months.length - 1] ?? { year: cy, month: cm };
+  const rangeStart = monthBounds(oldest.year, oldest.month).monthStart;
+  const rangeEnd = monthBounds(cy, cm).lastOfMonth;
+  const days = await loadAuditDays(rangeStart, rangeEnd);
+
+  return months.map(({ year, month }) => {
+    const prefix = `${year}-${pad2(month)}-`;
+    const { monthStart } = monthBounds(year, month);
+    return {
+      year,
+      month,
+      monthLabel: monthLabelOf(monthStart),
+      summary: summarizeAuditDays(
+        days.filter((d) => d.date.startsWith(prefix)),
+        today,
+      ),
+    };
+  });
 }

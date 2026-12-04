@@ -112,20 +112,18 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
               </button>
             ))}
           </div>
-          {view !== 'monthly' && (
-            <select
-              value={auditPeriod}
-              onChange={(e) => setAuditPeriod(e.target.value)}
-              aria-label="Audit month"
-              className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
-            >
-              {monthOptions.map((o) => (
-                <option key={`${o.year}-${o.month}`} value={`${o.year}-${o.month}`}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            value={auditPeriod}
+            onChange={(e) => setAuditPeriod(e.target.value)}
+            aria-label="Audit month"
+            className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
+          >
+            {monthOptions.map((o) => (
+              <option key={`${o.year}-${o.month}`} value={`${o.year}-${o.month}`}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -158,38 +156,41 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
             </button>
           </div>
         ) : view === 'monthly' ? (
-          <MonthlyView months={months} onOpenMonth={openMonth} />
+          // Monthly: the selected month's cash and totals, then the last 12 months.
+          <>
+            {calendar && (
+              <div className="mb-5 space-y-3">
+                <OpeningCash
+                  key={`${calendar.year}-${calendar.month}`}
+                  year={calendar.year}
+                  month={calendar.month}
+                  monthLabel={calendar.monthLabel}
+                  today={calendar.today}
+                  cash={calendar.cash}
+                  isAdmin={isAdmin}
+                  onSaved={() => {
+                    setReloadKey((k) => k + 1);
+                    setMonths(null);
+                  }}
+                />
+                <PeriodSummary title={`${calendar.monthLabel} total`} summary={calendar.totals} />
+              </div>
+            )}
+            <MonthlyView months={months} onOpenMonth={openMonth} />
+          </>
         ) : !calendar ? (
           <p className="text-sm text-zinc-400">Loading…</p>
+        ) : // Daily and weekly show only their own figures; month-level cash lives under Monthly.
+
+        view === 'daily' ? (
+          <DailyView
+            calendar={calendar}
+            selectedDate={selectedDate}
+            onSelect={setSelectedDate}
+            isAdmin={isAdmin}
+          />
         ) : (
-          <>
-            <div className="mb-5 space-y-3">
-              <OpeningCash
-                key={`${calendar.year}-${calendar.month}`}
-                year={calendar.year}
-                month={calendar.month}
-                monthLabel={calendar.monthLabel}
-                today={calendar.today}
-                cash={calendar.cash}
-                isAdmin={isAdmin}
-                onSaved={() => {
-                  setReloadKey((k) => k + 1);
-                  setMonths(null);
-                }}
-              />
-              <PeriodSummary title={`${calendar.monthLabel} total`} summary={calendar.totals} />
-            </div>
-            {view === 'daily' ? (
-              <DailyView
-                calendar={calendar}
-                selectedDate={selectedDate}
-                onSelect={setSelectedDate}
-                isAdmin={isAdmin}
-              />
-            ) : (
-              <WeeklyView calendar={calendar} onOpenWeek={openWeek} />
-            )}
-          </>
+          <WeeklyView calendar={calendar} onOpenWeek={openWeek} />
         )}
       </div>
     </div>

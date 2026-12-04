@@ -34,7 +34,7 @@ export function MonthlyView({
             <th className={th}>Expenses</th>
             <th className={th}>Net sales</th>
             <th className={th}>Reported EOD</th>
-            <th className={th}>EOD vs income</th>
+            <th className={th}>EOD vs expected</th>
             <th className={`${th} !text-left`}>Accounted</th>
           </tr>
         </thead>

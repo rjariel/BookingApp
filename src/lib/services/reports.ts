@@ -4,7 +4,7 @@
 // so each one must gate on requireModule() itself. Internal helpers stay
 // unexported so they aren't exposed as endpoints.
 
-import { and, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   bookings,
@@ -25,6 +25,7 @@ import {
   checkOpeningCash,
   EMPTY_CASH_FLOWS,
   expectedClosingCash,
+  expectedDrawerCash,
   isOpeningCashTracked,
   type MonthCashFlows,
   type OpeningCheck,
@@ -293,9 +294,18 @@ export interface AuditDay {
   cash: number;
   expenses: number;
   expenseItems: AuditExpenseItem[];
+  /** Cash taken from the drawer: cash expenses, withdrawals and staff advances. */
+  cashOut: number;
+  /** Staff advance repayments put back into the drawer. */
+  repayments: number;
   /** Bookings paid that day where the amount collected exceeds the total. */
   overpayments: AuditOverpayment[];
+  /** Cash in the drawer at the start of the day (previous EOD or opening count). */
+  startCash: number | null;
+  /** Cash the drawer should hold at the end of the day. */
+  expectedCash: number | null;
   reported: number | null;
+  /** Reported EOD − expected drawer cash. */
   variance: number | null;
 }
 
@@ -330,6 +340,10 @@ export interface MonthlyAuditCalendar {
   today: string;
   weeks: AuditDay[][];
   totals: AuditSummary;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 function pad2(n: number): string {
@@ -369,10 +383,15 @@ function weekEndOf(dateStr: string): string {
  * dates). Income is auto-computed from bookings (packages + add-ons, any
  * payment mode), bucketed by the date each payment was collected (the
  * booking payment ledger), so an advance booking's deposit lands on the day
- * it was paid and a balance paid at the session lands on the session day. Expenses
- * pulls every Expenses-module entry regardless of type, so Shopee/Lazada
- * purchases, salary, utilities, etc. are all included, broken down per item.
- * `variance` is Reported EOD minus Income (null when no report was filed).
+ * it was paid and a balance paid at the session lands on the session day.
+ * Expenses pulls every Expenses-module entry regardless of type, broken down
+ * per item.
+ *
+ * The EOD report is a drawer count, so `variance` is Reported EOD minus the
+ * cash the drawer should hold (`expectedDrawerCash`): the day's starting cash
+ * (previous EOD, or the month's counted opening cash on the 1st) + cash
+ * booking payments + advance repayments − cash expenses − withdrawals − staff
+ * advances. GCash and other non-cash payments never touch the drawer.
  */
 async function loadAuditDays(
   start: string,
@@ -380,29 +399,60 @@ async function loadAuditDays(
 ): Promise<Omit<AuditDay, 'dayNumber' | 'inMonth'>[]> {
   const endExclusive = addDays(endInclusive, 1);
 
+  // Drawer cash chains from one EOD report to the next, so cash figures are
+  // loaded from the day after the last report before the range.
+  const [anchor] = await db
+    .select({
+      date: cashReports.date,
+      amount: sql<string>`sum(${cashReports.amountReported})`,
+    })
+    .from(cashReports)
+    .where(lt(cashReports.date, start))
+    .groupBy(cashReports.date)
+    .orderBy(desc(cashReports.date))
+    .limit(1);
+  const flowStart = anchor ? addDays(anchor.date, 1) : start;
+
   // Booking income comes from the payment ledger, so each payment counts on
   // the day it was collected (see src/lib/booking-payments.ts).
-  const [payments, overpayments, expenseRows, reportRows] = await Promise.all([
-    loadDailyPayments(start, endExclusive),
-    loadOverpayments(start, endExclusive),
-    db
-      .select({
-        date: expenses.spentOn,
-        amount: expenses.amount,
-        description: expenses.description,
-        type: expenseTypes.name,
-      })
-      .from(expenses)
-      .innerJoin(expenseTypes, eq(expenses.expenseTypeId, expenseTypes.id))
-      .where(and(gte(expenses.spentOn, start), lt(expenses.spentOn, endExclusive))),
-    db
-      .select({ date: cashReports.date, amountReported: cashReports.amountReported })
-      .from(cashReports)
-      .where(and(gte(cashReports.date, start), lt(cashReports.date, endExclusive))),
-  ]);
+  const [payments, overpayments, expenseRows, reportRows, withdrawalRows, advanceRows, openings] =
+    await Promise.all([
+      loadDailyPayments(flowStart, endExclusive),
+      loadOverpayments(start, endExclusive),
+      db
+        .select({
+          date: expenses.spentOn,
+          amount: expenses.amount,
+          description: expenses.description,
+          type: expenseTypes.name,
+          mode: paymentModes.name,
+        })
+        .from(expenses)
+        .innerJoin(expenseTypes, eq(expenses.expenseTypeId, expenseTypes.id))
+        .leftJoin(paymentModes, eq(expenses.paymentModeId, paymentModes.id))
+        .where(and(gte(expenses.spentOn, flowStart), lt(expenses.spentOn, endExclusive))),
+      db
+        .select({ date: cashReports.date, amountReported: cashReports.amountReported })
+        .from(cashReports)
+        .where(and(gte(cashReports.date, flowStart), lt(cashReports.date, endExclusive))),
+      db
+        .select({ date: cashWithdrawals.date, amount: cashWithdrawals.amount })
+        .from(cashWithdrawals)
+        .where(and(gte(cashWithdrawals.date, flowStart), lt(cashWithdrawals.date, endExclusive))),
+      db
+        .select({ date: cashAdvances.date, type: cashAdvances.type, amount: cashAdvances.amount })
+        .from(cashAdvances)
+        .where(and(gte(cashAdvances.date, flowStart), lt(cashAdvances.date, endExclusive))),
+      loadOpeningCash(`${flowStart.slice(0, 7)}-01`, `${endInclusive.slice(0, 7)}-01`),
+    ]);
+
+  const add = (map: Map<string, number>, date: string, amount: number) =>
+    map.set(date, (map.get(date) ?? 0) + amount);
 
   const dailyExpenses = new Map<string, number>();
   const dailyExpenseItems = new Map<string, AuditExpenseItem[]>();
+  const dailyCashOut = new Map<string, number>();
+  const dailyRepayments = new Map<string, number>();
   const dailyReported = new Map<string, number>();
   const dailyOverpayments = new Map<string, AuditOverpayment[]>();
 
@@ -413,33 +463,62 @@ async function loadAuditDays(
   }
   for (const row of expenseRows) {
     const amount = parseFloat(row.amount);
-    dailyExpenses.set(row.date, (dailyExpenses.get(row.date) ?? 0) + amount);
+    add(dailyExpenses, row.date, amount);
+    // Same rule as the monthly cash check: cash, or no payment mode recorded.
+    if (row.mode === null || row.mode.toLowerCase() === 'cash') {
+      add(dailyCashOut, row.date, amount);
+    }
     const items = dailyExpenseItems.get(row.date) ?? [];
     items.push({ type: row.type, description: row.description, amount });
     dailyExpenseItems.set(row.date, items);
   }
-  for (const row of reportRows) {
-    dailyReported.set(
-      row.date,
-      (dailyReported.get(row.date) ?? 0) + parseFloat(row.amountReported),
-    );
+  for (const row of withdrawalRows) add(dailyCashOut, row.date, parseFloat(row.amount));
+  for (const row of advanceRows) {
+    if (row.type === 'repayment') add(dailyRepayments, row.date, parseFloat(row.amount));
+    else add(dailyCashOut, row.date, parseFloat(row.amount));
   }
+  for (const row of reportRows) add(dailyReported, row.date, parseFloat(row.amountReported));
+
+  const dates: string[] = [];
+  for (let date = flowStart; date <= endInclusive; date = addDays(date, 1)) dates.push(date);
+
+  const drawer = expectedDrawerCash(
+    dates.map((date) => ({
+      date,
+      netCash:
+        (payments.get(date)?.cash ?? 0) +
+        (dailyRepayments.get(date) ?? 0) -
+        (dailyCashOut.get(date) ?? 0),
+      reported: dailyReported.get(date) ?? null,
+    })),
+    anchor ? parseFloat(anchor.amount) : null,
+    new Map(
+      [...openings]
+        .filter(([month]) => isOpeningCashTracked(month.slice(0, 7)))
+        .map(([month, o]) => [month, o.amount]),
+    ),
+  );
 
   const days: Omit<AuditDay, 'dayNumber' | 'inMonth'>[] = [];
-  for (let date = start; date <= endInclusive; date = addDays(date, 1)) {
-    const income = payments.get(date)?.total ?? 0;
-    const reported = dailyReported.has(date) ? (dailyReported.get(date) ?? 0) : null;
+  dates.forEach((date, i) => {
+    if (date < start) return;
+    const reported = dailyReported.get(date) ?? null;
+    const { start: startCash, expected } = drawer[i] ?? { start: null, expected: null };
     days.push({
       date,
-      income,
+      income: payments.get(date)?.total ?? 0,
       cash: payments.get(date)?.cash ?? 0,
       expenses: dailyExpenses.get(date) ?? 0,
       expenseItems: dailyExpenseItems.get(date) ?? [],
+      cashOut: dailyCashOut.get(date) ?? 0,
+      repayments: dailyRepayments.get(date) ?? 0,
       overpayments: dailyOverpayments.get(date) ?? [],
+      startCash,
+      expectedCash: expected,
       reported,
-      variance: reported === null ? null : reported - income,
+      variance: reported === null || expected === null ? null : round2(reported - expected),
     });
-  }
+  });
   return days;
 }
 

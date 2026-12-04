@@ -48,8 +48,8 @@ export function AutoIcon({ className = '' }: { className?: string }) {
   );
 }
 
-// "Misaligned money" flag: what staff reported (EOD) vs. what the system
-// computed from bookings.
+// "Misaligned money" flag: the EOD drawer count staff reported vs. the cash
+// the records say the drawer should hold.
 export function issueFlag(variance: number) {
   if (Math.abs(variance) < VARIANCE_EPSILON) {
     return (
@@ -66,17 +66,15 @@ export function issueFlag(variance: number) {
   );
 }
 
-// Short explanation for why a flag likely appeared. Reported EOD usually
-// runs *higher* than Income because Income only counts booking revenue
-// (packages + add-ons) — it has no visibility into walk-in print sales,
-// frame sales, or anything else sold outside a formal booking, which staff
-// still correctly count as cash on hand. A flag isn't proof of a shortfall;
-// it's a prompt to check what the extra (or missing) cash was for.
+// Short explanation for why a flag likely appeared. Expected cash only knows
+// cash booking payments, so extra cash is usually a sale made outside a
+// booking (walk-in prints, frames) or a booking that wasn't entered. A flag
+// isn't proof of a shortfall; it's a prompt to check what the cash was for.
 export function flagNote(variance: number): string {
   if (variance > 0) {
-    return 'Reported EOD is higher than Income. Likely a non-booking sale (walk-in prints, frames, etc.) that Income doesn’t track — not necessarily a shortfall.';
+    return 'More cash than expected. Likely a cash sale outside a booking (walk-in prints, frames, etc.) or a booking that wasn’t entered in the app — not necessarily a problem.';
   }
-  return 'Reported EOD is lower than Income. Worth checking: a missed/incomplete cash count, or a booking payment that wasn’t actually collected yet.';
+  return 'Less cash than expected. Worth checking: a miscount, a cash expense or withdrawal that wasn’t recorded, or a payment entered as Cash that was actually GCash.';
 }
 
 /** "✓ All accounted" or what still needs attention in a period. */
@@ -116,7 +114,7 @@ export function PeriodSummary({ title, summary }: { title: string; summary: Audi
         <SummaryStat label="Expenses" value={fmtExpenses(summary.expenses)} />
         <SummaryStat label="Reported EOD" value={fmt(summary.reported)} />
         <div>
-          <p className="text-xs text-zinc-500 mb-0.5">EOD vs income</p>
+          <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>
           {issueFlag(summary.variance)}
         </div>
         <div>

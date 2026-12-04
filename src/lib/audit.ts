@@ -3,8 +3,13 @@
  * (and the server code that builds them). No I/O — unit tested in audit.test.ts.
  *
  * "Accounted" means: every day that had money move (income or expenses) has an
- * end-of-day cash report, and that report matches the income computed from
- * bookings.
+ * end-of-day cash report, and that report matches the cash the records say
+ * should be in the drawer.
+ *
+ * The EOD report is a count of the physical cash drawer, so it's checked
+ * against expected drawer cash (see `expectedDrawerCash`), not against the
+ * day's income: income includes GCash and other non-cash payments, and the
+ * drawer also holds the cash it started the day with and loses cash expenses.
  */
 
 /** Minimum peso difference treated as a real mismatch (guards float noise). */
@@ -17,17 +22,31 @@ export interface AuditDayFigures {
   expenses: number;
   /** Reported EOD cash, or null when no report was filed for the day. */
   reported: number | null;
+  /**
+   * Reported − expected drawer cash. Null when there's no report, or no
+   * starting cash to work from (see `expectedDrawerCash`).
+   */
+  variance: number | null;
 }
 
 /**
- * - `ok`       report filed and matches income
- * - `flagged`  report filed but doesn't match income
- * - `missing`  a past day with income/expenses but no report
- * - `pending`  today, not reported yet (the day isn't over)
- * - `idle`     a past day with no activity and no report (e.g. closed)
- * - `upcoming` a future day
+ * - `ok`         report filed and matches expected drawer cash
+ * - `flagged`    report filed but doesn't match expected drawer cash
+ * - `unverified` report filed, but there's no starting cash to check it
+ *                against (no earlier EOD report or opening count)
+ * - `missing`    a past day with income/expenses but no report
+ * - `pending`    today, not reported yet (the day isn't over)
+ * - `idle`       a past day with no activity and no report (e.g. closed)
+ * - `upcoming`   a future day
  */
-export type AuditDayStatus = 'ok' | 'flagged' | 'missing' | 'pending' | 'idle' | 'upcoming';
+export type AuditDayStatus =
+  | 'ok'
+  | 'flagged'
+  | 'unverified'
+  | 'missing'
+  | 'pending'
+  | 'idle'
+  | 'upcoming';
 
 export function auditDayStatus(day: AuditDayFigures, today: string): AuditDayStatus {
   if (day.date > today) return 'upcoming';
@@ -35,7 +54,55 @@ export function auditDayStatus(day: AuditDayFigures, today: string): AuditDaySta
     if (day.date === today) return 'pending';
     return day.income > 0 || day.expenses > 0 ? 'missing' : 'idle';
   }
-  return Math.abs(day.reported - day.income) >= VARIANCE_EPSILON ? 'flagged' : 'ok';
+  if (day.variance === null) return 'unverified';
+  return Math.abs(day.variance) >= VARIANCE_EPSILON ? 'flagged' : 'ok';
+}
+
+/** One day's physical cash movement, in date order with no gaps. */
+export interface DrawerDay {
+  /** "YYYY-MM-DD" in PH time. */
+  date: string;
+  /**
+   * Cash into the drawer minus cash out of it that day: cash booking
+   * payments + advance repayments − cash expenses − withdrawals − advances.
+   */
+  netCash: number;
+  /** Reported EOD drawer count, or null when no report was filed. */
+  reported: number | null;
+}
+
+export interface DrawerExpectation {
+  /** Cash the drawer should have held at the start of the day. */
+  start: number | null;
+  /** Cash the drawer should hold at the end of the day: start + netCash. */
+  expected: number | null;
+}
+
+/**
+ * Expected drawer cash for each day. A day starts with the previous day's
+ * reported EOD count (each day is checked on its own, so one bad count
+ * doesn't flag every day after it). Without a report, the previous day's
+ * expected EOD carries forward. A counted opening cash replaces the start on
+ * the day it's keyed to (the 1st of a month), since it's a physical count.
+ *
+ * `startCash` is the cash at the start of the first day (usually the last EOD
+ * report before the range), or null when unknown; days stay null until a
+ * report or an opening count gives a starting point.
+ */
+export function expectedDrawerCash(
+  days: DrawerDay[],
+  startCash: number | null,
+  openings: ReadonlyMap<string, number> = new Map(),
+): DrawerExpectation[] {
+  let start = startCash;
+  return days.map((d) => {
+    const opening = openings.get(d.date);
+    if (opening !== undefined) start = opening;
+    const expected = start === null ? null : round2(start + d.netCash);
+    const result = { start, expected };
+    start = d.reported ?? expected;
+    return result;
+  });
 }
 
 export interface AuditSummary {
@@ -46,8 +113,8 @@ export interface AuditSummary {
   /** Sum of reported EOD cash across days that have a report. */
   reported: number;
   /**
-   * Reported − income, counted only over days that have a report, so a
-   * missing report shows up as `missing` rather than inflating the variance.
+   * Sum of each reported day's variance (reported − expected drawer cash),
+   * so a missing report shows up as `missing` rather than inflating it.
    */
   variance: number;
   counts: Record<AuditDayStatus, number>;
@@ -57,6 +124,7 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
   const counts: Record<AuditDayStatus, number> = {
     ok: 0,
     flagged: 0,
+    unverified: 0,
     missing: 0,
     pending: 0,
     idle: 0,
@@ -70,10 +138,8 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
   for (const d of days) {
     income += d.income;
     expenses += d.expenses;
-    if (d.reported !== null) {
-      reported += d.reported;
-      variance += d.reported - d.income;
-    }
+    if (d.reported !== null) reported += d.reported;
+    if (d.variance !== null) variance += d.variance;
     counts[auditDayStatus(d, today)] += 1;
   }
 

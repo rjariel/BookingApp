@@ -5,6 +5,7 @@ import {
   checkOpeningCash,
   EMPTY_CASH_FLOWS,
   expectedClosingCash,
+  expectedDrawerCash,
   isFullyAccounted,
   isOpeningCashTracked,
   type MonthCashFlows,
@@ -13,21 +14,32 @@ import {
 } from './audit';
 
 const TODAY = '2026-12-10';
-const day = (date: string, income: number, expenses: number, reported: number | null) =>
-  ({ date, income, expenses, reported }) satisfies AuditDayFigures;
+// `variance` defaults to a match (0) when a report was filed.
+const day = (
+  date: string,
+  income: number,
+  expenses: number,
+  reported: number | null,
+  variance: number | null = reported === null ? null : 0,
+) => ({ date, income, expenses, reported, variance }) satisfies AuditDayFigures;
 
 describe('auditDayStatus', () => {
-  it('is ok when the report matches income', () => {
-    expect(auditDayStatus(day('2026-12-01', 1000, 200, 1000), TODAY)).toBe('ok');
+  it('is ok when the report matches expected drawer cash', () => {
+    // Income (incl. GCash) can differ from the count; only the variance matters.
+    expect(auditDayStatus(day('2026-12-01', 1000, 200, 675, 0), TODAY)).toBe('ok');
   });
 
-  it('is flagged when the report differs from income', () => {
-    expect(auditDayStatus(day('2026-12-01', 1000, 0, 900), TODAY)).toBe('flagged');
-    expect(auditDayStatus(day('2026-12-01', 1000, 0, 1100), TODAY)).toBe('flagged');
+  it('is flagged when the report differs from expected drawer cash', () => {
+    expect(auditDayStatus(day('2026-12-01', 1000, 0, 900, -100), TODAY)).toBe('flagged');
+    expect(auditDayStatus(day('2026-12-01', 1000, 0, 1100, 100), TODAY)).toBe('flagged');
   });
 
   it('ignores sub-centavo float noise', () => {
-    expect(auditDayStatus(day('2026-12-01', 0.1 + 0.2, 0, 0.3), TODAY)).toBe('ok');
+    expect(auditDayStatus(day('2026-12-01', 500, 0, 500, 0.001), TODAY)).toBe('ok');
+  });
+
+  it('is unverified when a report has nothing to be checked against', () => {
+    expect(auditDayStatus(day('2026-12-01', 1000, 0, 900, null), TODAY)).toBe('unverified');
   });
 
   it('is missing for a past day with activity but no report', () => {
@@ -51,7 +63,7 @@ describe('auditDayStatus', () => {
 describe('summarizeAuditDays', () => {
   const days = [
     day('2026-12-01', 1000, 200, 1000), // ok
-    day('2026-12-02', 500, 0, 400), // flagged −100
+    day('2026-12-02', 500, 0, 400, -100), // flagged −100
     day('2026-12-03', 800, 100, null), // missing
     day('2026-12-04', 0, 0, null), // idle
   ];
@@ -71,7 +83,15 @@ describe('summarizeAuditDays', () => {
 
   it('counts each status', () => {
     const s = summarizeAuditDays(days, TODAY);
-    expect(s.counts).toEqual({ ok: 1, flagged: 1, missing: 1, pending: 0, idle: 1, upcoming: 0 });
+    expect(s.counts).toEqual({
+      ok: 1,
+      flagged: 1,
+      unverified: 0,
+      missing: 1,
+      pending: 0,
+      idle: 1,
+      upcoming: 0,
+    });
     expect(isFullyAccounted(s)).toBe(false);
   });
 
@@ -81,6 +101,60 @@ describe('summarizeAuditDays', () => {
       TODAY,
     );
     expect(isFullyAccounted(s)).toBe(true);
+  });
+});
+
+describe('expectedDrawerCash', () => {
+  // Dec 1–3 2026 from the studio's cashflow sheet: opening 677, ₱500 salary
+  // paid from the drawer each day.
+  it('reproduces the sheet: start + cash in − cash out, chained on reported EOD', () => {
+    const days = [
+      { date: '2026-12-01', netCash: 498 - 500, reported: 675 },
+      { date: '2026-12-02', netCash: 149 - 500, reported: 324 },
+      { date: '2026-12-03', netCash: 1_247 - 500, reported: 1_071 },
+    ];
+    expect(expectedDrawerCash(days, 677)).toEqual([
+      { start: 677, expected: 675 },
+      { start: 675, expected: 324 },
+      { start: 324, expected: 1_071 },
+    ]);
+  });
+
+  it('starts each day from the previous report, so one bad count flags one day', () => {
+    const days = [
+      { date: '2026-12-01', netCash: 100, reported: 1_000 }, // expected 1_100 → short 100
+      { date: '2026-12-02', netCash: 100, reported: 1_100 }, // from 1_000 → ok
+    ];
+    expect(expectedDrawerCash(days, 1_000).map((d) => d.expected)).toEqual([1_100, 1_100]);
+  });
+
+  it('carries the expected figure forward over a day with no report', () => {
+    const days = [
+      { date: '2026-12-01', netCash: 200, reported: null },
+      { date: '2026-12-02', netCash: -50, reported: 1_150 },
+    ];
+    expect(expectedDrawerCash(days, 1_000)).toEqual([
+      { start: 1_000, expected: 1_200 },
+      { start: 1_200, expected: 1_150 },
+    ]);
+  });
+
+  it('uses a counted opening cash on its day instead of the previous EOD', () => {
+    const days = [
+      { date: '2026-11-30', netCash: 0, reported: 700 },
+      { date: '2026-12-01', netCash: -2, reported: 675 },
+    ];
+    const openings = new Map([['2026-12-01', 677]]);
+    expect(expectedDrawerCash(days, 700, openings)[1]).toEqual({ start: 677, expected: 675 });
+  });
+
+  it('stays unknown until a report or opening count gives a starting point', () => {
+    const days = [
+      { date: '2026-12-01', netCash: 100, reported: null },
+      { date: '2026-12-02', netCash: 100, reported: 500 },
+      { date: '2026-12-03', netCash: 100, reported: 600 },
+    ];
+    expect(expectedDrawerCash(days, null).map((d) => d.expected)).toEqual([null, null, 600]);
   });
 });
 

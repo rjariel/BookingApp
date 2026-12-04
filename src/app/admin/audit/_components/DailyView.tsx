@@ -142,6 +142,7 @@ function DayCell({
         />
         <Row label="Cash" value={fmt(d.cash)} />
         <Row label="Expenses" value={fmtExpenses(d.expenses)} />
+        {d.expectedCash !== null && <Row label="Expected EOD" value={fmt(d.expectedCash)} />}
         <Row
           label="Manual EOD"
           value={d.reported !== null ? fmt(d.reported) : status === 'pending' ? 'Pending' : '—'}
@@ -209,6 +210,16 @@ function DayDetail({
           <SummaryStat label="Cash payments" value={fmt(d.cash)} />
           <SummaryStat label="Expenses" value={fmtExpenses(d.expenses)} />
           <SummaryStat
+            label="Start-of-day cash"
+            value={d.startCash !== null ? fmt(d.startCash) : '—'}
+          />
+          {d.cashOut > 0 && <SummaryStat label="Cash paid out" value={fmtExpenses(d.cashOut)} />}
+          {d.repayments > 0 && <SummaryStat label="Advance repayments" value={fmt(d.repayments)} />}
+          <SummaryStat
+            label="Expected EOD"
+            value={d.expectedCash !== null ? fmt(d.expectedCash) : '—'}
+          />
+          <SummaryStat
             label="Manual EOD"
             value={
               d.reported !== null
@@ -219,7 +230,7 @@ function DayDetail({
             }
           />
           <div>
-            <p className="text-xs text-zinc-500 mb-0.5">EOD vs income</p>
+            <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>
             {d.variance !== null ? (
               issueFlag(d.variance)
             ) : (
@@ -229,6 +240,17 @@ function DayDetail({
           {flagged && (
             <p className="basis-full text-xs text-red-600/90 dark:text-red-400/80">
               {flagNote(d.variance ?? 0)}
+            </p>
+          )}
+          <p className="basis-full text-xs text-zinc-500">
+            Expected EOD = start-of-day cash (the previous day’s EOD, or the month’s opening count
+            on the 1st) + cash payments − cash expenses, withdrawals and staff advances. GCash and
+            other non-cash payments aren’t in the drawer.
+          </p>
+          {status === 'unverified' && (
+            <p className="basis-full text-xs text-zinc-500">
+              No earlier EOD report or opening cash count to start from, so this report can’t be
+              checked yet.
             </p>
           )}
           {missing && (

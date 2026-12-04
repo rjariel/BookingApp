@@ -77,7 +77,7 @@ describe('summarizeAuditDays', () => {
 
   it('computes variance only over days that have a report', () => {
     const s = summarizeAuditDays(days, TODAY);
-    expect(s.reported).toBe(1400);
+    expect(s.lastReported).toEqual({ date: '2026-12-02', amount: 400 });
     expect(s.variance).toBe(-100); // the missing day doesn't inflate it
   });
 

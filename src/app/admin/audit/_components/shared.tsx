@@ -122,6 +122,18 @@ export function AccountedBadge({ summary }: { summary: AuditSummary }) {
   );
 }
 
+/** The period's latest EOD count with its date, e.g. "₱1,071.00 · Dec 3". */
+export function fmtLastEod(summary: AuditSummary): string {
+  const last = summary.lastReported;
+  if (!last) return '—';
+  const day = new Date(`${last.date}T00:00:00Z`).toLocaleDateString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+  return `${fmt(last.amount)} · ${day}`;
+}
+
 /** Totals strip for a period (month or week): net sales first, then the parts. */
 export function PeriodSummary({ title, summary }: { title: string; summary: AuditSummary }) {
   return (
@@ -131,7 +143,7 @@ export function PeriodSummary({ title, summary }: { title: string; summary: Audi
         <SummaryStat label="Net sales" value={fmt(summary.net)} bold large />
         <SummaryStat label="Income" value={fmt(summary.income)} />
         <SummaryStat label="Expenses" value={fmtExpenses(summary.expenses)} />
-        <SummaryStat label="Reported EOD" value={fmt(summary.reported)} />
+        <SummaryStat label="Last EOD" value={fmtLastEod(summary)} />
         <div>
           <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>
           {issueFlag(summary.variance)}

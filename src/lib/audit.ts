@@ -110,8 +110,12 @@ export interface AuditSummary {
   expenses: number;
   /** Net sales: income − expenses. */
   net: number;
-  /** Sum of reported EOD cash across days that have a report. */
-  reported: number;
+  /**
+   * The period's latest EOD report (a drawer count). Counts aren't added
+   * together: each one already includes the cash carried over from the day
+   * before.
+   */
+  lastReported: { date: string; amount: number } | null;
   /**
    * Sum of each reported day's variance (reported − expected drawer cash),
    * so a missing report shows up as `missing` rather than inflating it.
@@ -132,13 +136,15 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
   };
   let income = 0;
   let expenses = 0;
-  let reported = 0;
+  let lastReported: AuditSummary['lastReported'] = null;
   let variance = 0;
 
   for (const d of days) {
     income += d.income;
     expenses += d.expenses;
-    if (d.reported !== null) reported += d.reported;
+    if (d.reported !== null && (!lastReported || d.date > lastReported.date)) {
+      lastReported = { date: d.date, amount: d.reported };
+    }
     if (d.variance !== null) variance += d.variance;
     counts[auditDayStatus(d, today)] += 1;
   }
@@ -147,7 +153,7 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
     income: round2(income),
     expenses: round2(expenses),
     net: round2(income - expenses),
-    reported: round2(reported),
+    lastReported,
     variance: round2(variance),
     counts,
   };
@@ -179,7 +185,7 @@ export function isOpeningCashTracked(month: string): boolean {
 
 /** Cash that physically entered or left the studio during a month. */
 export interface MonthCashFlows {
-  /** Cash Income log entries (manually recorded by whoever collected it). */
+  /** Booking payments made in cash (or with no method), from the payment ledger. */
   cashIn: number;
   /** Expenses paid in cash (or with no payment mode recorded). */
   cashExpenses: number;

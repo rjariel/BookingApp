@@ -176,7 +176,7 @@ export function OpeningCash({
           </p>
           <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
             <FlowRow label="Opening cash" value={opening.amount} />
-            <FlowRow label="+ Cash in (Cash Income log)" value={cash.flows.cashIn} />
+            <FlowRow label="+ Cash payments (bookings)" value={cash.flows.cashIn} />
             <FlowRow label="− Expenses paid in cash" value={-cash.flows.cashExpenses} />
             <FlowRow label="− Cash withdrawals" value={-cash.flows.withdrawals} />
             {cash.flows.advancesOut > 0 && (

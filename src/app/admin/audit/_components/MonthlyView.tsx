@@ -1,7 +1,7 @@
 'use client';
 
 import type { AuditMonthSummary, MonthCash } from '@/lib/services/reports';
-import { AccountedBadge, fmt, fmtExpenses, issueFlag, td, th } from './shared';
+import { AccountedBadge, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from './shared';
 
 /** Last 12 months, current first. Clicking a month opens it in the daily calendar. */
 export function MonthlyView({
@@ -18,9 +18,8 @@ export function MonthlyView({
       income: acc.income + m.summary.income,
       expenses: acc.expenses + m.summary.expenses,
       net: acc.net + m.summary.net,
-      reported: acc.reported + m.summary.reported,
     }),
-    { income: 0, expenses: 0, net: 0, reported: 0 },
+    { income: 0, expenses: 0, net: 0 },
   );
 
   return (
@@ -33,7 +32,7 @@ export function MonthlyView({
             <th className={th}>Income</th>
             <th className={th}>Expenses</th>
             <th className={th}>Net sales</th>
-            <th className={th}>Reported EOD</th>
+            <th className={th}>Last EOD</th>
             <th className={th}>EOD vs expected</th>
             <th className={`${th} !text-left`}>Accounted</th>
           </tr>
@@ -61,7 +60,7 @@ export function MonthlyView({
               <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
                 {fmt(m.summary.net)}
               </td>
-              <td className={td}>{fmt(m.summary.reported)}</td>
+              <td className={td}>{fmtLastEod(m.summary)}</td>
               <td className={td}>{issueFlag(m.summary.variance)}</td>
               <td className={`${td} !text-left`}>
                 <AccountedBadge summary={m.summary} />
@@ -78,7 +77,7 @@ export function MonthlyView({
             <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
               {fmt(year.net)}
             </td>
-            <td className={td}>{fmt(year.reported)}</td>
+            <td className={td} />
             <td className={td} />
             <td className={td} />
           </tr>

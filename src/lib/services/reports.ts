@@ -10,7 +10,6 @@ import { db } from '@/db';
 import {
   bookings,
   cashAdvances,
-  cashIncome,
   cashReports,
   cashWithdrawals,
   employeeProfiles,
@@ -592,7 +591,9 @@ async function loadOpeningCash(
 
 /**
  * Physical cash movement per month for dates in [start, endInclusive], keyed
- * by the month's 1st ("YYYY-MM-01"). Cash in is the Cash Income log;
+ * by the month's 1st ("YYYY-MM-01"). Cash in is booking payments made in cash,
+ * from the payment ledger — the same source as the daily drawer check, so
+ * the month and the days agree;
  * expenses count only when paid in cash (or with no payment mode recorded —
  * assumed cash); GCash and other non-cash expenses never touch the drawer.
  */
@@ -603,12 +604,8 @@ async function loadCashFlows(
   const end = addDays(endInclusive, 1);
   const monthOf = (col: unknown) => sql<string>`to_char(${col}, 'YYYY-MM-01')`;
 
-  const [incomeRows, expenseRows, withdrawalRows, advanceRows] = await Promise.all([
-    db
-      .select({ month: monthOf(cashIncome.date), total: sql<string>`sum(${cashIncome.amount})` })
-      .from(cashIncome)
-      .where(and(gte(cashIncome.date, start), lt(cashIncome.date, end)))
-      .groupBy(sql`1`),
+  const [payments, expenseRows, withdrawalRows, advanceRows] = await Promise.all([
+    loadDailyPayments(start, end),
     db
       .select({ month: monthOf(expenses.spentOn), total: sql<string>`sum(${expenses.amount})` })
       .from(expenses)
@@ -646,7 +643,7 @@ async function loadCashFlows(
     f[key] += parseFloat(total);
     flows.set(month, f);
   };
-  for (const r of incomeRows) add(r.month, 'cashIn', r.total);
+  for (const [date, p] of payments) add(`${date.slice(0, 7)}-01`, 'cashIn', String(p.cash));
   for (const r of expenseRows) add(r.month, 'cashExpenses', r.total);
   for (const r of withdrawalRows) add(r.month, 'withdrawals', r.total);
   for (const r of advanceRows) {

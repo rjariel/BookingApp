@@ -1,6 +1,8 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { defaultPaidOn } from '@/lib/booking-timing';
+import { phDateStr } from '@/lib/timezone';
 import OverpaymentConfirm from './OverpaymentConfirm';
 
 type PaymentMode = { id: string; name: string };
@@ -19,6 +21,8 @@ type Props = {
   amountHelpText?: string;
   /** Ask staff to confirm (with a reason) when the amount exceeds the total. */
   confirmOverpayment?: boolean;
+  /** The session's date ("YYYY-MM-DD", PH), used to default "Date paid". */
+  sessionDate: string;
 };
 
 const inputCls =
@@ -41,9 +45,12 @@ export default function RecordPaymentForm({
   modeFieldName = 'paymentModeId',
   amountHelpText = 'New cumulative total paid (₱) — enter full amount collected so far',
   confirmOverpayment = false,
+  sessionDate,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(amountPaid);
+  const todayPh = phDateStr();
+  const [paidOn, setPaidOn] = useState(() => defaultPaidOn(sessionDate, todayPh));
 
   const [state, formAction, pending] = useActionState(async (_prev: State, fd: FormData) => {
     const result = await action(fd);
@@ -57,6 +64,7 @@ export default function RecordPaymentForm({
         type="button"
         onClick={() => {
           setAmount(amountPaid);
+          setPaidOn(defaultPaidOn(sessionDate, phDateStr()));
           setOpen(true);
         }}
         className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
@@ -148,6 +156,26 @@ export default function RecordPaymentForm({
               </option>
             ))}
           </select>
+        </label>
+
+        <label className="block">
+          <span className="block text-xs font-medium text-zinc-500 mb-1">
+            Date paid — when the money was collected
+          </span>
+          <input
+            name="paidOn"
+            type="date"
+            max={todayPh}
+            required
+            value={paidOn}
+            onChange={(e) => setPaidOn(e.target.value)}
+            className={inputCls}
+          />
+          {paidOn !== todayPh && (
+            <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">
+              Entered late — counts on {paidOn} in the audit.
+            </span>
+          )}
         </label>
 
         <div className="flex items-center gap-2 pt-1">

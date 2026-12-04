@@ -19,7 +19,7 @@ import { loadBookingPayments } from '@/lib/booking-payments';
 import { isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
 import { overpaidAmount } from '@/lib/pricing';
-import { fmtPhDateTime } from '@/lib/timezone';
+import { fmtPhDateTime, phDateStr } from '@/lib/timezone';
 import AddonsEditForm from '../_components/AddonsEditForm';
 import AdvanceBookingPill from '../_components/AdvanceBookingPill';
 import DeleteBookingButton from '../_components/DeleteBookingButton';
@@ -366,6 +366,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountPaid={String(packageAmountPaid)}
             paymentModeId={booking.paymentMode?.id ?? null}
             paymentModes={allPaymentModes}
+            sessionDate={phDateStr(booking.startsAt)}
             action={async (formData: FormData) => {
               'use server';
               return updateBookingPayment(id, formData);
@@ -419,6 +420,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               amountPaid={String(addonsAmountPaidNum)}
               paymentModeId={booking.addonsPaymentMode?.id ?? null}
               paymentModes={allPaymentModes}
+              sessionDate={phDateStr(booking.startsAt)}
               action={async (formData: FormData) => {
                 'use server';
                 return updateBookingAddonsPayment(id, formData);

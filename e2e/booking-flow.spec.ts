@@ -56,7 +56,7 @@ test.describe('Booking flow', () => {
     expect(packageOptions).toBeGreaterThan(0);
 
     // ── Step 4: set date (tomorrow) and time ───────────────────────
-    await page.locator('input[type="date"]').fill(dateOffset(1));
+    await page.getByLabel('Date *', { exact: true }).fill(dateOffset(1));
     await page.locator('input[type="time"]').fill('10:00');
 
     // ── Step 5: select first add-on if the package has any ─────────
@@ -115,7 +115,7 @@ test.describe('Booking flow', () => {
     }
 
     await page.getByLabel('Name *').fill(uniqueClient());
-    await page.locator('input[type="date"]').fill(dateOffset(3));
+    await page.getByLabel('Date *', { exact: true }).fill(dateOffset(3));
     await page.locator('input[type="time"]').fill('15:00');
     // A deposit and payment method are required to create a booking.
     await page.locator('input[name="amountPaid"]').fill('10');
@@ -136,6 +136,42 @@ test.describe('Booking flow', () => {
 
     // Confirm button should be gone; Cancel should still be present
     await expect(page.getByRole('button', { name: 'Confirm' })).not.toBeVisible();
+  });
+
+  test('a booking entered after its session defaults "Date paid" to the session day', async ({
+    page,
+  }) => {
+    await page.goto('/admin/bookings/new');
+    await expect(page.getByRole('heading', { name: 'New Booking' })).toBeVisible();
+
+    const createNewBtn = page.getByRole('button', { name: '+ Create new client instead' });
+    if (await createNewBtn.isVisible()) {
+      await createNewBtn.click();
+    }
+
+    const yesterday = dateOffset(-1);
+    await page.getByLabel('Name *').fill(uniqueClient());
+    await page.getByLabel('Date *', { exact: true }).fill(yesterday);
+    await page.locator('input[type="time"]').fill('18:30');
+
+    // Late entry: "Date paid" follows the past session date and says so.
+    const paidOn = page.locator('input[name="paidOn"]');
+    await expect(paidOn).toHaveValue(yesterday);
+    await expect(
+      page.getByText(`Entered late — counts on ${yesterday} in the audit.`),
+    ).toBeVisible();
+
+    await page.locator('input[name="amountPaid"]').fill('10');
+    const modeSelect = page.locator('select[name="paymentModeId"]');
+    if ((await modeSelect.locator('option').count()) > 1) {
+      await modeSelect.selectOption({ index: 1 });
+    }
+    await page.getByRole('button', { name: 'Create booking' }).click();
+    await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });
+
+    // Recording a further payment on the same past booking also defaults to the session day.
+    await page.getByRole('button', { name: 'Record deposit payment' }).click();
+    await expect(page.locator('input[name="paidOn"]')).toHaveValue(yesterday);
   });
 
   test('navigates from bookings list to new booking and back', async ({ page }) => {

@@ -20,6 +20,7 @@ import {
 import { logActivity } from '@/lib/activity-log';
 import { recordBucketChange } from '@/lib/booking-payments';
 import { isRebookable } from '@/lib/booking-rules';
+import { resolvePaidAt } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import {
   calcBookingTotal,
@@ -127,6 +128,9 @@ const createBookingSchema = z.object({
   // Add-ons payment — optional, separate bucket (e.g. paid in cash at the shop).
   addonsAmountPaid: z.coerce.number().min(0).optional().default(0),
   addonsPaymentModeId: z.string().uuid().optional().or(z.literal('')),
+
+  // "YYYY-MM-DD" (PH) the money was collected, when entered late; blank = now.
+  paidOn: z.string().optional(),
 });
 
 const statusTransitionMap: Record<string, readonly string[]> = {
@@ -195,11 +199,15 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     paymentModeId: formData.get('paymentModeId'),
     addonsAmountPaid: formData.get('addonsAmountPaid') || 0,
     addonsPaymentModeId: formData.get('addonsPaymentModeId') || undefined,
+    paidOn: formData.get('paidOn') || undefined,
   });
 
   if (!raw.success) {
     return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
   }
+
+  const paid = resolvePaidAt(raw.data.paidOn, new Date(raw.data.startsAt));
+  if (!paid.ok) return { ok: false, error: paid.error };
 
   const {
     clientId: existingClientId,
@@ -342,7 +350,8 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
 
       if (!booking) throw new Error('Failed to create booking.');
 
-      // 6.5. Payment ledger — the deposit and any add-ons payment, dated now.
+      // 6.5. Payment ledger — the deposit and any add-ons payment, dated
+      // when collected (now, or the "date paid" for a late entry).
       await recordBucketChange(tx, {
         bookingId: booking.id,
         bucket: 'package',
@@ -351,6 +360,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
         oldModeId: null,
         newModeId: paymentModeId,
         recordedBy: actorId,
+        paidAt: paid.paidAt,
       });
       await recordBucketChange(tx, {
         bookingId: booking.id,
@@ -360,6 +370,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
         oldModeId: null,
         newModeId: cappedAddonsAmountPaid > 0 ? addonsPaymentModeId || null : null,
         recordedBy: actorId,
+        paidAt: paid.paidAt,
       });
 
       // 7. Insert booking_addons
@@ -426,6 +437,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
         addonCount: addonLines.length,
         itemCount: itemLines.length,
         ...(overpaidBy > 0 && { overpaidBy }),
+        ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       },
     });
 
@@ -537,6 +549,7 @@ export async function updateBookingNotes(id: string, formData: FormData): Promis
 const updatePaymentSchema = z.object({
   amountPaid: z.coerce.number().min(0),
   paymentModeId: z.string().uuid().optional().or(z.literal('')),
+  paidOn: z.string().optional(),
 });
 
 export async function updateBookingPayment(id: string, formData: FormData): Promise<ActionResult> {
@@ -546,6 +559,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
   const raw = updatePaymentSchema.safeParse({
     amountPaid: formData.get('amountPaid'),
     paymentModeId: formData.get('paymentModeId') || undefined,
+    paidOn: formData.get('paidOn') || undefined,
   });
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
 
@@ -557,11 +571,15 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       addonsAmountPaid: bookings.addonsAmountPaid,
       paymentModeId: bookings.paymentModeId,
       notes: bookings.notes,
+      startsAt: bookings.startsAt,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
     .limit(1);
   if (!booking) return { ok: false, error: 'Booking not found.' };
+
+  const paid = resolvePaidAt(raw.data.paidOn, booking.startsAt);
+  if (!paid.ok) return { ok: false, error: paid.error };
 
   const total = parseFloat(booking.amountTotal);
   const addonsAmountPaid = parseFloat(booking.addonsAmountPaid);
@@ -605,7 +623,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       })
       .where(eq(bookings.id, id));
 
-    // Ledger: the difference is a payment (or correction) taken today.
+    // Ledger: the difference is a payment (or correction), dated when collected.
     await recordBucketChange(tx, {
       bookingId: id,
       bucket: 'package',
@@ -614,6 +632,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       oldModeId: booking.paymentModeId,
       newModeId,
       recordedBy: actorId,
+      paidAt: paid.paidAt,
     });
   });
 
@@ -625,6 +644,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
     summary: {
       amountPaid: combinedPaid,
       paymentStatus,
+      ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
     },
   });
@@ -639,6 +659,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
 const updateAddonsPaymentSchema = z.object({
   addonsAmountPaid: z.coerce.number().min(0),
   addonsPaymentModeId: z.string().uuid().optional().or(z.literal('')),
+  paidOn: z.string().optional(),
 });
 
 export async function updateBookingAddonsPayment(
@@ -651,6 +672,7 @@ export async function updateBookingAddonsPayment(
   const raw = updateAddonsPaymentSchema.safeParse({
     addonsAmountPaid: formData.get('addonsAmountPaid'),
     addonsPaymentModeId: formData.get('addonsPaymentModeId') || undefined,
+    paidOn: formData.get('paidOn') || undefined,
   });
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
 
@@ -661,11 +683,15 @@ export async function updateBookingAddonsPayment(
       amountPaid: bookings.amountPaid,
       addonsAmountPaid: bookings.addonsAmountPaid,
       addonsPaymentModeId: bookings.addonsPaymentModeId,
+      startsAt: bookings.startsAt,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
     .limit(1);
   if (!booking) return { ok: false, error: 'Booking not found.' };
+
+  const paid = resolvePaidAt(raw.data.paidOn, booking.startsAt);
+  if (!paid.ok) return { ok: false, error: paid.error };
 
   const [addonRows] = await Promise.all([
     db
@@ -719,7 +745,7 @@ export async function updateBookingAddonsPayment(
       })
       .where(eq(bookings.id, id));
 
-    // Ledger: the difference is an add-ons payment (or correction) taken today.
+    // Ledger: the difference is an add-ons payment (or correction), dated when collected.
     await recordBucketChange(tx, {
       bookingId: id,
       bucket: 'addons',
@@ -728,6 +754,7 @@ export async function updateBookingAddonsPayment(
       oldModeId: booking.addonsPaymentModeId,
       newModeId: newAddonsModeId,
       recordedBy: actorId,
+      paidAt: paid.paidAt,
     });
   });
 
@@ -736,7 +763,11 @@ export async function updateBookingAddonsPayment(
     action: 'update_addons_payment',
     entityType: 'booking',
     entityId: id,
-    summary: { addonsAmountPaid: newAddonsAmountPaid, paymentStatus },
+    summary: {
+      addonsAmountPaid: newAddonsAmountPaid,
+      paymentStatus,
+      ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
+    },
   });
 
   revalidatePath(`/admin/bookings/${id}`);

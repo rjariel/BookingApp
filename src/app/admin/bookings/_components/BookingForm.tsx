@@ -1,6 +1,8 @@
 'use client';
 
 import { useActionState, useId, useState } from 'react';
+import { defaultPaidOn } from '@/lib/booking-timing';
+import { phDateStr } from '@/lib/timezone';
 import type { ActionResult } from '../actions';
 import OverpaymentConfirm from './OverpaymentConfirm';
 
@@ -85,6 +87,11 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
   // Deposit/package amount — controlled so an overpayment can be flagged as it's typed.
   const [amountPaid, setAmountPaid] = useState('');
   const [addonsPaymentModeId, setAddonsPaymentModeId] = useState('');
+  // When the money was collected. Follows the session date (today, or the
+  // session day for a session that already passed) until staff change it.
+  const todayPh = phDateStr();
+  const [paidOnOverride, setPaidOnOverride] = useState<string | null>(null);
+  const paidOn = paidOnOverride ?? defaultPaidOn(startDate, todayPh);
 
   // Inventory items — { itemId: qty }
 
@@ -383,6 +390,23 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
               className={inputCls}
               required
             />
+          </label>
+          <label className="block">
+            <span className={labelCls}>Date paid *</span>
+            <input
+              type="date"
+              name="paidOn"
+              max={todayPh}
+              value={paidOn}
+              onChange={(e) => setPaidOnOverride(e.target.value || null)}
+              className={inputCls}
+              required
+            />
+            {paidOn !== todayPh && (
+              <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">
+                Entered late — counts on {paidOn} in the audit.
+              </span>
+            )}
           </label>
           <label className="block">
             <span className={labelCls}>Payment method *</span>

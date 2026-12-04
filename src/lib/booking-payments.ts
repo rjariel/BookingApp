@@ -41,6 +41,8 @@ export async function recordBucketChange(
     oldModeId: string | null;
     newModeId: string | null;
     recordedBy: string | null;
+    /** When the money was collected, if not now (a payment entered late). */
+    paidAt?: Date;
   },
 ): Promise<void> {
   const delta = round2(change.newAmount - change.oldAmount);
@@ -51,6 +53,7 @@ export async function recordBucketChange(
       amount: delta.toFixed(2),
       paymentModeId: change.newModeId,
       recordedBy: change.recordedBy,
+      ...(change.paidAt && { paidAt: change.paidAt }),
     });
   } else if ((change.newModeId ?? null) !== (change.oldModeId ?? null)) {
     const [latest] = await ex

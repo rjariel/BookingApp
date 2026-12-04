@@ -67,7 +67,9 @@ test.describe('Booking flow', () => {
     }
 
     // ── Step 6: set initial payment ────────────────────────────────
-    await page.locator('input[name="amountPaid"]').fill('500');
+    // Keep amounts below any package price: paying more than the total
+    // opens the overpayment confirmation instead of submitting.
+    await page.locator('input[name="amountPaid"]').fill('10');
 
     // Select first real payment mode (skip placeholder option at index 0)
     const paymentModeSelect = page.locator('select[name="paymentModeId"]');
@@ -86,18 +88,18 @@ test.describe('Booking flow', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText(clientName);
 
     // ── Step 9: record additional payment ──────────────────────────
-    await page.getByRole('button', { name: 'Record payment' }).click();
+    await page.getByRole('button', { name: 'Record deposit payment' }).click();
 
     // The inline payment form expands — fill in cumulative total paid
     const amountPaidInput = page.locator('input[name="amountPaid"]');
     await expect(amountPaidInput).toBeVisible({ timeout: 5_000 });
-    await amountPaidInput.fill('9999');
+    await amountPaidInput.fill('20');
 
     // "Save" exact match avoids collision with "Save notes" button
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
-    // Form collapses on success — "Record payment" button returns
-    await expect(page.getByRole('button', { name: 'Record payment' })).toBeVisible({
+    // Form collapses on success — "Record deposit payment" button returns
+    await expect(page.getByRole('button', { name: 'Record deposit payment' })).toBeVisible({
       timeout: 10_000,
     });
   });
@@ -115,6 +117,12 @@ test.describe('Booking flow', () => {
     await page.getByLabel('Name *').fill(uniqueClient());
     await page.locator('input[type="date"]').fill(dateOffset(3));
     await page.locator('input[type="time"]').fill('15:00');
+    // A deposit and payment method are required to create a booking.
+    await page.locator('input[name="amountPaid"]').fill('10');
+    const modeSelect = page.locator('select[name="paymentModeId"]');
+    if ((await modeSelect.locator('option').count()) > 1) {
+      await modeSelect.selectOption({ index: 1 });
+    }
     await page.getByRole('button', { name: 'Create booking' }).click();
 
     await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });

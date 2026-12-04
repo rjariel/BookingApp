@@ -38,27 +38,37 @@ if (!databaseUrl) {
 
 const role = roleArg as 'admin' | 'staff';
 
+const client = postgres(databaseUrl, { max: 1 });
+const db = drizzle(client);
+
+// Always close the connection: an open socket keeps Node running after the
+// work is done, so the script would hang until killed.
 void (async () => {
-  const client = postgres(databaseUrl);
-  const db = drizzle(client);
+  try {
+    const [user] = await db
+      .select({ id: users.id, role: users.role })
+      .from(users)
+      .where(eq(users.email, email.toLowerCase()))
+      .limit(1);
 
-  const [user] = await db
-    .select({ id: users.id, role: users.role })
-    .from(users)
-    .where(eq(users.email, email.toLowerCase()))
-    .limit(1);
+    if (!user) {
+      console.error(`No user found with email: ${email}`);
+      process.exitCode = 1;
+      return;
+    }
 
-  if (!user) {
-    console.error(`No user found with email: ${email}`);
-    process.exit(1);
+    if (user.role === role) {
+      console.log(`User ${email} is already ${role}. Nothing done.`);
+      return;
+    }
+
+    await db.update(users).set({ role }).where(eq(users.id, user.id));
+
+    console.log(`✓ ${email} role updated to ${role} (id: ${user.id})`);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    await client.end();
   }
-
-  if (user.role === role) {
-    console.log(`User ${email} is already ${role}. Nothing done.`);
-    process.exit(0);
-  }
-
-  await db.update(users).set({ role }).where(eq(users.id, user.id));
-
-  console.log(`✓ ${email} role updated to ${role} (id: ${user.id})`);
 })();

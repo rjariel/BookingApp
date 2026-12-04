@@ -33,38 +33,47 @@ if (!databaseUrl) {
 
 const role = roleArg === 'admin' ? 'admin' : 'staff';
 
+const client = postgres(databaseUrl, { max: 1 });
+const db = drizzle(client);
+
+// Always close the connection: an open socket keeps Node running after the
+// work is done, so the script would hang until killed.
 void (async () => {
-  const client = postgres(databaseUrl);
-  const db = drizzle(client);
+  try {
+    const [existing] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email.toLowerCase()))
+      .limit(1);
 
-  const [existing] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, email.toLowerCase()))
-    .limit(1);
+    if (existing) {
+      console.log(`User ${email} already exists (id: ${existing.id}). Nothing done.`);
+      return;
+    }
 
-  if (existing) {
-    console.log(`User ${email} already exists (id: ${existing.id}). Nothing done.`);
-    process.exit(0);
+    const passwordHash = await hash(password, {
+      memoryCost: 19456,
+      timeCost: 2,
+      outputLen: 32,
+      parallelism: 1,
+    });
+
+    const [created] = await db
+      .insert(users)
+      .values({
+        email: email.toLowerCase(),
+        name: name ?? email,
+        passwordHash,
+        role,
+        active: true,
+      })
+      .returning({ id: users.id });
+
+    console.log(`✓ ${role} created: ${email} (id: ${created?.id})`);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    await client.end();
   }
-
-  const passwordHash = await hash(password, {
-    memoryCost: 19456,
-    timeCost: 2,
-    outputLen: 32,
-    parallelism: 1,
-  });
-
-  const [created] = await db
-    .insert(users)
-    .values({
-      email: email.toLowerCase(),
-      name: name ?? email,
-      passwordHash,
-      role,
-      active: true,
-    })
-    .returning({ id: users.id });
-
-  console.log(`✓ ${role} created: ${email} (id: ${created?.id})`);
 })();

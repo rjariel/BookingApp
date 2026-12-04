@@ -104,6 +104,7 @@ function DayCell({
   const status = auditDayStatus(d, today);
   const flagged = status === 'flagged';
   const missing = status === 'missing';
+  const live = isLive(d, today);
   const tone = selected
     ? 'border-zinc-900 ring-2 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100'
     : flagged
@@ -123,7 +124,7 @@ function DayCell({
       onClick={onSelect}
       aria-pressed={selected}
       aria-label={`${format(parseISO(d.date), 'EEEE, MMMM d')}${
-        flagged ? ', flagged' : missing ? ', missing EOD report' : ''
+        flagged ? ', flagged' : missing ? ', missing EOD report' : live ? ', live, so far' : ''
       }`}
       className={`rounded-lg border p-2.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 ${bg} ${tone}`}
     >
@@ -138,6 +139,7 @@ function DayCell({
         {missing && (
           <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">No EOD</span>
         )}
+        {live && <LiveBadge />}
       </div>
       <div className="space-y-1 text-xs">
         <Row
@@ -214,9 +216,12 @@ function DayDetail({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
           {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
-          {d.date === today && (
-            <span className="ml-2 align-middle text-xs font-normal text-zinc-500">
-              so far today
+          {isLive(d, today) && (
+            <span className="ml-2 inline-flex items-center gap-2 align-middle">
+              <LiveBadge />
+              <span className="text-xs font-normal text-zinc-500">
+                figures so far — final once the EOD is filed
+              </span>
             </span>
           )}
         </h2>
@@ -260,7 +265,11 @@ function DayDetail({
                   value={d.startCash !== null ? fmt(d.startCash) : '—'}
                   hint={d.date.endsWith('-01') ? 'opening count' : 'previous EOD'}
                 />
-                <Line label="+ Cash payments" value={fmt(d.cash)} tone={TONE.cash} />
+                <Line
+                  label="+ Cash payments"
+                  value={fmt(d.cash)}
+                  tone={toneFor(d.cash, TONE.cash)}
+                />
                 {d.repayments > 0 && (
                   <Line label="+ Advance repayments" value={fmt(d.repayments)} tone={TONE.cash} />
                 )}
@@ -477,5 +486,22 @@ function ExpenseList({ title, items }: { title: string; items: AuditDay['expense
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Today, before the EOD is filed: the figures are still growing. */
+function isLive(d: AuditDay, today: string): boolean {
+  return d.date === today && d.reported === null;
+}
+
+function LiveBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+      <span className="relative flex size-1.5">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60 motion-reduce:hidden" />
+        <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />
+      </span>
+      Live
+    </span>
   );
 }

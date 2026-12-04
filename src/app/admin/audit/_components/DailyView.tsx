@@ -5,16 +5,7 @@ import Link from 'next/link';
 import { useRef } from 'react';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
-import {
-  AutoIcon,
-  flagNote,
-  fmt,
-  fmtExpenses,
-  issueFlag,
-  SummaryStat,
-  TONE,
-  toneFor,
-} from './shared';
+import { AutoIcon, flagNote, fmt, fmtExpenses, issueFlag, TONE, toneFor } from './shared';
 
 export function DailyView({
   calendar,
@@ -159,6 +150,7 @@ function DayCell({
           tone={toneFor(d.income, TONE.total)}
         />
         <Row label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
+        <Row label="Non-cash" value={fmt(d.nonCash)} tone={toneFor(d.nonCash, TONE.nonCash)} />
         <Row
           label="Expenses"
           value={fmtExpenses(d.expenses)}
@@ -206,6 +198,9 @@ function DayDetail({
   const status = auditDayStatus(d, today);
   const flagged = status === 'flagged';
   const missing = status === 'missing';
+  const showDrawer = isAdmin && d.date <= today;
+  const cashExpenseItems = d.expenseItems.filter((e) => e.fromDrawer);
+  const otherExpenseItems = d.expenseItems.filter((e) => !e.fromDrawer);
   return (
     <div
       className={`rounded-lg border px-5 py-4 ${
@@ -216,9 +211,14 @@ function DayDetail({
             : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/50'
       }`}
     >
-      <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
           {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
+          {d.date === today && (
+            <span className="ml-2 align-middle text-xs font-normal text-zinc-500">
+              so far today
+            </span>
+          )}
         </h2>
         <button
           type="button"
@@ -229,127 +229,139 @@ function DayDetail({
         </button>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        {/* Totals */}
-        <div className="flex flex-wrap items-start gap-6">
-          <SummaryStat label="Net sales" value={fmt(d.income - d.expenses)} bold />
-          <SummaryStat
-            label="Total (all modes)"
-            value={fmt(d.income)}
-            tone={toneFor(d.income, TONE.total)}
-          />
-          <SummaryStat
-            label="Cash payments"
-            value={fmt(d.cash)}
-            tone={toneFor(d.cash, TONE.cash)}
-          />
-          <SummaryStat
-            label="Expenses"
-            value={fmtExpenses(d.expenses)}
-            tone={toneFor(d.expenses, TONE.expenses)}
-          />
-          {isAdmin && d.date <= today && (
-            <>
-              <SummaryStat
-                label="Start-of-day cash"
-                value={d.startCash !== null ? fmt(d.startCash) : '—'}
+      {/* Sales for the day */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Pill label="Total paid" value={fmt(d.income)} tone={toneFor(d.income, TONE.total)} />
+        <Pill label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
+        <Pill
+          label="Non-cash"
+          value={fmt(d.nonCash)}
+          tone={toneFor(d.nonCash, TONE.nonCash)}
+          note={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
+        />
+        <Pill
+          label="Net sales"
+          value={fmt(d.income - d.expenses)}
+          note={d.expenses > 0 ? `after ${fmt(d.expenses)} expenses` : undefined}
+        />
+      </div>
+
+      <div className="mt-5 grid gap-6 md:grid-cols-2">
+        {/* Cash in the studio */}
+        <section>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+            Cash in the studio
+          </h3>
+          <dl className="text-sm">
+            {showDrawer && (
+              <>
+                <Line
+                  label="Start of day"
+                  value={d.startCash !== null ? fmt(d.startCash) : '—'}
+                  hint={d.date.endsWith('-01') ? 'opening count' : 'previous EOD'}
+                />
+                <Line label="+ Cash payments" value={fmt(d.cash)} tone={TONE.cash} />
+                {d.repayments > 0 && (
+                  <Line label="+ Advance repayments" value={fmt(d.repayments)} tone={TONE.cash} />
+                )}
+              </>
+            )}
+            <Line
+              label="− Expenses paid in cash"
+              value={fmtExpenses(d.cashExpenses)}
+              tone={toneFor(d.cashExpenses, TONE.expenses)}
+            />
+            <Line
+              label="− Withdrawals"
+              value={fmtExpenses(d.withdrawals)}
+              tone={toneFor(d.withdrawals, TONE.expenses)}
+            />
+            {d.advancesOut > 0 && (
+              <Line
+                label="− Staff cash advances"
+                value={fmtExpenses(d.advancesOut)}
+                tone={TONE.expenses}
               />
-              {d.cashOut > 0 && (
-                <SummaryStat
-                  label="Cash paid out"
-                  value={fmtExpenses(d.cashOut)}
-                  tone={TONE.expenses}
-                />
-              )}
-              {d.repayments > 0 && (
-                <SummaryStat
-                  label="Advance repayments"
-                  value={fmt(d.repayments)}
-                  tone={TONE.cash}
-                />
-              )}
-              <SummaryStat
-                label="Expected EOD"
+            )}
+            {showDrawer && (
+              <Line
+                label="EOD (automated)"
                 value={d.expectedCash !== null ? fmt(d.expectedCash) : '—'}
                 tone={TONE.expected}
+                total
               />
-            </>
-          )}
-          <SummaryStat
-            tone={d.reported !== null ? TONE.eod : undefined}
-            label="Manual EOD"
-            value={
-              d.reported !== null
-                ? fmt(d.reported)
-                : status === 'pending'
-                  ? 'Pending'
-                  : 'Not reported'
-            }
-          />
-          <div>
-            <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>
-            {d.variance !== null ? (
-              issueFlag(d.variance)
-            ) : (
-              <span className="text-sm text-zinc-400">—</span>
             )}
-          </div>
+            <Line
+              label="EOD reported (manual)"
+              value={
+                d.reported !== null
+                  ? fmt(d.reported)
+                  : status === 'pending'
+                    ? 'Pending'
+                    : 'Not reported'
+              }
+              tone={d.reported !== null ? TONE.eod : undefined}
+              total={!showDrawer}
+            />
+            <div className="flex items-center justify-between gap-4 py-1.5">
+              <dt className="text-zinc-500">Check</dt>
+              <dd>
+                {d.variance !== null ? (
+                  issueFlag(d.variance)
+                ) : (
+                  <span className="text-zinc-400">—</span>
+                )}
+              </dd>
+            </div>
+          </dl>
           {flagged && (
-            <p className="basis-full text-xs text-red-600/90 dark:text-red-400/80">
+            <p className="mt-2 text-xs text-red-600/90 dark:text-red-400/80">
               {flagNote(d.variance ?? 0)}
             </p>
           )}
-          {isAdmin && (
-            <p className="basis-full text-xs text-zinc-500">
-              Expected EOD = start-of-day cash (the previous day’s EOD, or the month’s opening count
-              on the 1st) + cash payments − cash expenses, withdrawals and staff advances. GCash and
-              other non-cash payments aren’t in the drawer.
-            </p>
-          )}
           {status === 'unverified' && (
-            <p className="basis-full text-xs text-zinc-500">
+            <p className="mt-2 text-xs text-zinc-500">
               No earlier EOD report or opening cash count to start from, so this report can’t be
               checked yet.
             </p>
           )}
           {missing && (
-            <p className="basis-full text-xs text-amber-700 dark:text-amber-400/90">
+            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400/90">
               Money moved this day but no end-of-day cash report was filed. Ask the staff on duty to
               submit the EOD count.
             </p>
           )}
-        </div>
+          {showDrawer && (
+            <p className="mt-2 text-xs text-zinc-500">
+              GCash and other non-cash payments don’t go into the drawer.
+            </p>
+          )}
+        </section>
 
-        {/* Itemized expenses */}
-        <div>
-          <p className="mb-1.5 text-xs text-zinc-500">Expense items</p>
+        {/* Expenses breakdown */}
+        <section>
+          <h3 className="mb-2 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
+            <span>Expenses</span>
+            <span
+              className={`text-sm normal-case tracking-normal ${toneFor(d.expenses, TONE.expenses)}`}
+            >
+              {fmtExpenses(d.expenses)}
+            </span>
+          </h3>
           {d.expenseItems.length === 0 ? (
             <p className="text-sm text-zinc-400">No expenses recorded.</p>
           ) : (
-            <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-              {d.expenseItems.map((item, i) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: expense items have no stable id here
-                  key={`${item.type}-${i}`}
-                  className="flex items-start justify-between gap-4 py-1.5"
-                >
-                  <div className="min-w-0">
-                    <p className="text-zinc-800 dark:text-zinc-200">{item.type}</p>
-                    {item.description && (
-                      <p className="text-xs text-zinc-500">{item.description}</p>
-                    )}
-                  </div>
-                  <span className="shrink-0 font-medium text-zinc-800 dark:text-zinc-200">
-                    −{fmt(item.amount)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ExpenseList title="Paid in cash" items={cashExpenseItems} />
+              <ExpenseList title="Paid another way" items={otherExpenseItems} />
+            </>
           )}
 
           {d.overpayments.length > 0 && (
-            <div className="mt-4">
-              <p className="mb-1.5 text-xs text-zinc-500">Overpaid bookings</p>
+            <div className="mt-5">
+              <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Overpaid bookings
+              </h3>
               <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
                 {d.overpayments.map((o) => (
                   <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1.5">
@@ -366,13 +378,104 @@ function DayDetail({
                 ))}
               </ul>
               <p className="mt-1 text-xs text-zinc-500">
-                Collected more than the booking total (e.g. a tip). It's included in Income and
-                should be in the cash count. Open the booking to see the reason.
+                Collected more than the booking total (e.g. a tip). Open the booking to see the
+                reason.
               </p>
             </div>
           )}
-        </div>
+        </section>
       </div>
+    </div>
+  );
+}
+
+function Pill({
+  label,
+  value,
+  tone,
+  note,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  note?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950/40">
+      <p className="text-xs text-zinc-500">{label}</p>
+      <p className={`text-lg font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`}>
+        {value}
+      </p>
+      {note && <p className="truncate text-xs text-zinc-500">{note}</p>}
+    </div>
+  );
+}
+
+function Line({
+  label,
+  value,
+  tone,
+  hint,
+  total,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  hint?: string;
+  total?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-4 py-1.5 ${
+        total ? 'mt-1 border-t border-zinc-200 pt-2 dark:border-zinc-800' : ''
+      }`}
+    >
+      <dt
+        className={
+          total
+            ? 'font-medium text-zinc-800 dark:text-zinc-200'
+            : 'text-zinc-600 dark:text-zinc-400'
+        }
+      >
+        {label}
+        {hint && <span className="ml-1.5 text-xs text-zinc-400">{hint}</span>}
+      </dt>
+      <dd
+        className={`font-medium ${tone ?? 'text-zinc-800 dark:text-zinc-200'} ${total ? 'text-base' : ''}`}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function ExpenseList({ title, items }: { title: string; items: AuditDay['expenseItems'] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mb-3">
+      <p className="mb-1 text-xs text-zinc-500">{title}</p>
+      <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+        {items.map((item, i) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: expense items have no stable id here
+            key={`${item.type}-${i}`}
+            className="flex items-start justify-between gap-4 py-1.5"
+          >
+            <div className="min-w-0">
+              <p className="text-zinc-800 dark:text-zinc-200">
+                {item.type}
+                {!item.fromDrawer && item.mode && (
+                  <span className="ml-1.5 text-xs text-zinc-500">{item.mode}</span>
+                )}
+              </p>
+              {item.description && <p className="text-xs text-zinc-500">{item.description}</p>}
+            </div>
+            <span className="shrink-0 font-medium text-rose-600 dark:text-rose-400">
+              −{fmt(item.amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

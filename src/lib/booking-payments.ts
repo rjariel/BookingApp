@@ -131,6 +131,45 @@ export async function loadDailyPayments(
   );
 }
 
+/**
+ * Non-cash booking payments (GCash, bank transfers, …) per PH day in
+ * [startDay, endDayExclusive), split by payment method, largest first.
+ * Methods that net to zero that day (e.g. a payment and its correction) are
+ * left out.
+ */
+export async function loadDailyNonCashByMode(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<Map<string, { mode: string; amount: number }[]>> {
+  const rows = await db
+    .select({
+      date: paidDay,
+      mode: paymentModes.name,
+      amount: sql<string>`SUM(${bookingPayments.amount})`,
+    })
+    .from(bookingPayments)
+    .innerJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      and(
+        sql`NOT ${isCashMode}`,
+        gte(bookingPayments.paidAt, phStart(startDay)),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(paidDay, paymentModes.name);
+
+  const byDay = new Map<string, { mode: string; amount: number }[]>();
+  for (const r of rows) {
+    const amount = parseFloat(r.amount);
+    if (Math.abs(amount) < 0.005) continue;
+    const list = byDay.get(r.date) ?? [];
+    list.push({ mode: r.mode, amount });
+    byDay.set(r.date, list);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => b.amount - a.amount);
+  return byDay;
+}
+
 export interface DayOverpayment {
   date: string;
   bookingId: string;

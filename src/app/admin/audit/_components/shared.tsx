@@ -10,6 +10,7 @@ export const fmtExpenses = (v: number) => (v > 0 ? `−${fmt(v)}` : fmt(0));
 export const TONE = {
   total: 'text-amber-600 dark:text-amber-400',
   cash: 'text-emerald-600 dark:text-emerald-400',
+  nonCash: 'text-indigo-600 dark:text-indigo-400',
   expenses: 'text-rose-600 dark:text-rose-400',
   expected: 'text-sky-600 dark:text-sky-400',
   eod: 'text-violet-600 dark:text-violet-400',

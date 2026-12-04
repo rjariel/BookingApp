@@ -32,7 +32,11 @@ import {
   type OpeningCheck,
   summarizeAuditDays,
 } from '@/lib/audit';
-import { loadDailyPayments, loadOverpayments } from '@/lib/booking-payments';
+import {
+  loadDailyNonCashByMode,
+  loadDailyPayments,
+  loadOverpayments,
+} from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
@@ -277,6 +281,10 @@ export interface AuditExpenseItem {
   type: string;
   description: string | null;
   amount: number;
+  /** Paid from the drawer (cash, or no payment mode recorded). */
+  fromDrawer: boolean;
+  /** Payment mode name, or null when none was recorded. */
+  mode: string | null;
 }
 
 /** A booking where more was collected than its total (e.g. a tip). */
@@ -293,10 +301,18 @@ export interface AuditDay {
   income: number;
   /** Part of `income` paid in cash (into the drawer); GCash etc. excluded. */
   cash: number;
+  /** Part of `income` paid by GCash, bank transfer and other non-cash methods. */
+  nonCash: number;
+  /** `nonCash` split by payment method, largest first. */
+  nonCashByMode: { mode: string; amount: number }[];
   expenses: number;
   expenseItems: AuditExpenseItem[];
-  /** Cash taken from the drawer: cash expenses, withdrawals and staff advances. */
-  cashOut: number;
+  /** Expenses paid from the drawer (cash, or no payment mode recorded). */
+  cashExpenses: number;
+  /** Cash withdrawals taken from the drawer (e.g. owners taking cash out). */
+  withdrawals: number;
+  /** Staff cash advances paid out of the drawer. */
+  advancesOut: number;
   /** Staff advance repayments put back into the drawer. */
   repayments: number;
   /** Bookings paid that day where the amount collected exceeds the total. */
@@ -416,43 +432,54 @@ async function loadAuditDays(
 
   // Booking income comes from the payment ledger, so each payment counts on
   // the day it was collected (see src/lib/booking-payments.ts).
-  const [payments, overpayments, expenseRows, reportRows, withdrawalRows, advanceRows, openings] =
-    await Promise.all([
-      loadDailyPayments(flowStart, endExclusive),
-      loadOverpayments(start, endExclusive),
-      db
-        .select({
-          date: expenses.spentOn,
-          amount: expenses.amount,
-          description: expenses.description,
-          type: expenseTypes.name,
-          mode: paymentModes.name,
-        })
-        .from(expenses)
-        .innerJoin(expenseTypes, eq(expenses.expenseTypeId, expenseTypes.id))
-        .leftJoin(paymentModes, eq(expenses.paymentModeId, paymentModes.id))
-        .where(and(gte(expenses.spentOn, flowStart), lt(expenses.spentOn, endExclusive))),
-      db
-        .select({ date: cashReports.date, amountReported: cashReports.amountReported })
-        .from(cashReports)
-        .where(and(gte(cashReports.date, flowStart), lt(cashReports.date, endExclusive))),
-      db
-        .select({ date: cashWithdrawals.date, amount: cashWithdrawals.amount })
-        .from(cashWithdrawals)
-        .where(and(gte(cashWithdrawals.date, flowStart), lt(cashWithdrawals.date, endExclusive))),
-      db
-        .select({ date: cashAdvances.date, type: cashAdvances.type, amount: cashAdvances.amount })
-        .from(cashAdvances)
-        .where(and(gte(cashAdvances.date, flowStart), lt(cashAdvances.date, endExclusive))),
-      loadOpeningCash(`${flowStart.slice(0, 7)}-01`, `${endInclusive.slice(0, 7)}-01`),
-    ]);
+  const [
+    payments,
+    nonCashByMode,
+    overpayments,
+    expenseRows,
+    reportRows,
+    withdrawalRows,
+    advanceRows,
+    openings,
+  ] = await Promise.all([
+    loadDailyPayments(flowStart, endExclusive),
+    loadDailyNonCashByMode(start, endExclusive),
+    loadOverpayments(start, endExclusive),
+    db
+      .select({
+        date: expenses.spentOn,
+        amount: expenses.amount,
+        description: expenses.description,
+        type: expenseTypes.name,
+        mode: paymentModes.name,
+      })
+      .from(expenses)
+      .innerJoin(expenseTypes, eq(expenses.expenseTypeId, expenseTypes.id))
+      .leftJoin(paymentModes, eq(expenses.paymentModeId, paymentModes.id))
+      .where(and(gte(expenses.spentOn, flowStart), lt(expenses.spentOn, endExclusive))),
+    db
+      .select({ date: cashReports.date, amountReported: cashReports.amountReported })
+      .from(cashReports)
+      .where(and(gte(cashReports.date, flowStart), lt(cashReports.date, endExclusive))),
+    db
+      .select({ date: cashWithdrawals.date, amount: cashWithdrawals.amount })
+      .from(cashWithdrawals)
+      .where(and(gte(cashWithdrawals.date, flowStart), lt(cashWithdrawals.date, endExclusive))),
+    db
+      .select({ date: cashAdvances.date, type: cashAdvances.type, amount: cashAdvances.amount })
+      .from(cashAdvances)
+      .where(and(gte(cashAdvances.date, flowStart), lt(cashAdvances.date, endExclusive))),
+    loadOpeningCash(`${flowStart.slice(0, 7)}-01`, `${endInclusive.slice(0, 7)}-01`),
+  ]);
 
   const add = (map: Map<string, number>, date: string, amount: number) =>
     map.set(date, (map.get(date) ?? 0) + amount);
 
   const dailyExpenses = new Map<string, number>();
   const dailyExpenseItems = new Map<string, AuditExpenseItem[]>();
-  const dailyCashOut = new Map<string, number>();
+  const dailyCashExpenses = new Map<string, number>();
+  const dailyWithdrawals = new Map<string, number>();
+  const dailyAdvancesOut = new Map<string, number>();
   const dailyRepayments = new Map<string, number>();
   const dailyReported = new Map<string, number>();
   const dailyOverpayments = new Map<string, AuditOverpayment[]>();
@@ -466,18 +493,27 @@ async function loadAuditDays(
     const amount = parseFloat(row.amount);
     add(dailyExpenses, row.date, amount);
     // Same rule as the monthly cash check: cash, or no payment mode recorded.
-    if (row.mode === null || row.mode.toLowerCase() === 'cash') {
-      add(dailyCashOut, row.date, amount);
-    }
+    const fromDrawer = row.mode === null || row.mode.toLowerCase() === 'cash';
+    if (fromDrawer) add(dailyCashExpenses, row.date, amount);
     const items = dailyExpenseItems.get(row.date) ?? [];
-    items.push({ type: row.type, description: row.description, amount });
+    items.push({
+      type: row.type,
+      description: row.description,
+      amount,
+      fromDrawer,
+      mode: row.mode,
+    });
     dailyExpenseItems.set(row.date, items);
   }
-  for (const row of withdrawalRows) add(dailyCashOut, row.date, parseFloat(row.amount));
+  for (const row of withdrawalRows) add(dailyWithdrawals, row.date, parseFloat(row.amount));
   for (const row of advanceRows) {
     if (row.type === 'repayment') add(dailyRepayments, row.date, parseFloat(row.amount));
-    else add(dailyCashOut, row.date, parseFloat(row.amount));
+    else add(dailyAdvancesOut, row.date, parseFloat(row.amount));
   }
+  const cashOut = (date: string) =>
+    (dailyCashExpenses.get(date) ?? 0) +
+    (dailyWithdrawals.get(date) ?? 0) +
+    (dailyAdvancesOut.get(date) ?? 0);
   for (const row of reportRows) add(dailyReported, row.date, parseFloat(row.amountReported));
 
   const dates: string[] = [];
@@ -486,10 +522,7 @@ async function loadAuditDays(
   const drawer = expectedDrawerCash(
     dates.map((date) => ({
       date,
-      netCash:
-        (payments.get(date)?.cash ?? 0) +
-        (dailyRepayments.get(date) ?? 0) -
-        (dailyCashOut.get(date) ?? 0),
+      netCash: (payments.get(date)?.cash ?? 0) + (dailyRepayments.get(date) ?? 0) - cashOut(date),
       reported: dailyReported.get(date) ?? null,
     })),
     anchor ? parseFloat(anchor.amount) : null,
@@ -509,9 +542,13 @@ async function loadAuditDays(
       date,
       income: payments.get(date)?.total ?? 0,
       cash: payments.get(date)?.cash ?? 0,
+      nonCash: round2((payments.get(date)?.total ?? 0) - (payments.get(date)?.cash ?? 0)),
+      nonCashByMode: nonCashByMode.get(date) ?? [],
       expenses: dailyExpenses.get(date) ?? 0,
       expenseItems: dailyExpenseItems.get(date) ?? [],
-      cashOut: dailyCashOut.get(date) ?? 0,
+      cashExpenses: round2(dailyCashExpenses.get(date) ?? 0),
+      withdrawals: round2(dailyWithdrawals.get(date) ?? 0),
+      advancesOut: round2(dailyAdvancesOut.get(date) ?? 0),
       repayments: dailyRepayments.get(date) ?? 0,
       overpayments: dailyOverpayments.get(date) ?? [],
       startCash,

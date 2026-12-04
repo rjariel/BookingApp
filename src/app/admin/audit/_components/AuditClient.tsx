@@ -135,7 +135,8 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
           (cash, GCash and other methods); Cash is the part paid in cash. Expenses includes every
           Expenses-module entry (Shopee, salary, utilities, etc.). Manual EOD is the cash amount
           staff report at closing. Net sales = Total − Expenses. A day is{' '}
-          <span className="text-red-500">flagged</span> when its Manual EOD doesn't match Total, and{' '}
+          <span className="text-red-500">flagged</span> when its Manual EOD doesn't match the cash
+          the records say should be in the drawer, and{' '}
           <span className="text-amber-600">missing EOD</span> when money moved but no report was
           filed.
         </p>
@@ -183,6 +184,7 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
                 calendar={calendar}
                 selectedDate={selectedDate}
                 onSelect={setSelectedDate}
+                isAdmin={isAdmin}
               />
             ) : (
               <WeeklyView calendar={calendar} onOpenWeek={openWeek} />

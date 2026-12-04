@@ -5,6 +5,7 @@
 // unexported so they aren't exposed as endpoints.
 
 import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { auth } from '@/auth';
 import { db } from '@/db';
 import {
   bookings,
@@ -622,6 +623,14 @@ function prevMonthStart(monthStart: string): string {
   return `${addDays(monthStart, -1).slice(0, 7)}-01`;
 }
 
+/**
+ * Expected cash ("should be in the studio now") is admin-only, like expected
+ * EOD on the daily view: staff count the drawer blind, so it isn't sent to them.
+ */
+function forViewer(cash: MonthCash, isAdmin: boolean): MonthCash {
+  return isAdmin ? cash : { ...cash, expectedClosing: null };
+}
+
 /** Assemble a month's physical-cash picture from loaded openings and flows. */
 function monthCash(
   monthStart: string,
@@ -672,6 +681,9 @@ export async function getMonthlyAuditCalendar(
   month: number,
 ): Promise<MonthlyAuditCalendar> {
   await requireModule('cashflow');
+  // Expected drawer cash is admin-only: staff count the drawer blind, so the
+  // figure isn't sent to their browser at all (only the resulting flag).
+  const isAdmin = (await auth())?.user?.role === 'admin';
 
   const { monthStart, lastOfMonth } = monthBounds(year, month);
   const gridStart = weekStartOf(monthStart);
@@ -688,6 +700,7 @@ export async function getMonthlyAuditCalendar(
     weeks.push(
       days.slice(i, i + 7).map((d) => ({
         ...d,
+        ...(!isAdmin && { startCash: null, expectedCash: null }),
         dayNumber: Number(d.date.slice(8, 10)),
         inMonth: d.date >= monthStart && d.date <= lastOfMonth,
       })),
@@ -700,7 +713,7 @@ export async function getMonthlyAuditCalendar(
     year,
     month,
     monthLabel: monthLabelOf(monthStart),
-    cash: monthCash(monthStart, openingRows, flows),
+    cash: forViewer(monthCash(monthStart, openingRows, flows), isAdmin),
     today: phDateStr(),
     weeks,
     totals: summarizeAuditDays(monthDays, phDateStr()),
@@ -722,6 +735,7 @@ export interface AuditMonthSummary {
  */
 export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSummary[]> {
   await requireModule('cashflow');
+  const isAdmin = (await auth())?.user?.role === 'admin';
 
   const today = phDateStr();
   const [cy, cm] = today.split('-').map(Number) as [number, number];
@@ -746,7 +760,7 @@ export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSumm
       year,
       month,
       monthLabel: monthLabelOf(monthStart),
-      cash: monthCash(monthStart, openingRows, flows),
+      cash: forViewer(monthCash(monthStart, openingRows, flows), isAdmin),
       summary: summarizeAuditDays(
         days.filter((d) => d.date.startsWith(prefix)),
         today,

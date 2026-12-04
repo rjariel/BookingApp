@@ -5,16 +5,34 @@ export const fmt = (v: number) => `₱${v.toLocaleString('en-PH', { minimumFract
 
 export const fmtExpenses = (v: number) => (v > 0 ? `−${fmt(v)}` : fmt(0));
 
+// One colour per kind of figure, used on the calendar cards and the day
+// breakdown so each line reads at a glance.
+export const TONE = {
+  total: 'text-amber-600 dark:text-amber-400',
+  cash: 'text-emerald-600 dark:text-emerald-400',
+  expenses: 'text-rose-600 dark:text-rose-400',
+  expected: 'text-sky-600 dark:text-sky-400',
+  eod: 'text-violet-600 dark:text-violet-400',
+} as const;
+
+/** The figure's colour, or muted grey for zero so colour only marks real money. */
+export function toneFor(value: number, tone: string): string {
+  return value === 0 ? 'text-zinc-400 dark:text-zinc-600' : tone;
+}
+
 export function SummaryStat({
   label,
   value,
   bold,
   large,
+  tone,
 }: {
   label: string;
   value: string;
   bold?: boolean;
   large?: boolean;
+  /** Colour class from TONE; overrides the default grey. */
+  tone?: string;
 }) {
   return (
     <div>
@@ -22,8 +40,8 @@ export function SummaryStat({
       <p
         className={`${large ? 'text-xl' : 'text-sm'} ${
           bold
-            ? 'font-semibold text-zinc-900 dark:text-zinc-100'
-            : 'text-zinc-600 dark:text-zinc-400'
+            ? `font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`
+            : `font-medium ${tone ?? 'text-zinc-600 dark:text-zinc-400'}`
         }`}
       >
         {value}

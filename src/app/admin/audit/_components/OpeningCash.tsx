@@ -168,7 +168,8 @@ export function OpeningCash({
       )}
 
       {/* This month's cash movement → what should be in the studio */}
-      {opening && cash.expectedClosing !== null && (
+      {/* Admin-only: "should be in the studio" is the expected drawer cash. */}
+      {isAdmin && opening && cash.expectedClosing !== null && (
         <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
             Cash in the studio {isCurrentMonth ? 'so far this month' : `during ${shortMonth}`}

@@ -5,16 +5,28 @@ import Link from 'next/link';
 import { useRef } from 'react';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
-import { AutoIcon, flagNote, fmt, fmtExpenses, issueFlag, SummaryStat } from './shared';
+import {
+  AutoIcon,
+  flagNote,
+  fmt,
+  fmtExpenses,
+  issueFlag,
+  SummaryStat,
+  TONE,
+  toneFor,
+} from './shared';
 
 export function DailyView({
   calendar,
   selectedDate,
   onSelect,
+  isAdmin,
 }: {
   calendar: MonthlyAuditCalendar;
   selectedDate: string | null;
   onSelect: (date: string | null) => void;
+  /** Expected drawer cash is admin-only; staff count the drawer blind. */
+  isAdmin: boolean;
 }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const selectedDay =
@@ -30,7 +42,12 @@ export function DailyView({
       {/* Selected-day detail */}
       <div ref={detailRef} className="mb-5 scroll-mt-20">
         {selectedDay ? (
-          <DayDetail day={selectedDay} today={calendar.today} onClose={() => onSelect(null)} />
+          <DayDetail
+            day={selectedDay}
+            today={calendar.today}
+            isAdmin={isAdmin}
+            onClose={() => onSelect(null)}
+          />
         ) : (
           <p className="rounded-lg border border-dashed border-zinc-200 px-5 py-4 text-sm text-zinc-500 dark:border-zinc-800">
             Select a day in the calendar to see its income, itemized expenses, and reported EOD.
@@ -139,11 +156,19 @@ function DayCell({
             </>
           }
           value={fmt(d.income)}
+          tone={toneFor(d.income, TONE.total)}
         />
-        <Row label="Cash" value={fmt(d.cash)} />
-        <Row label="Expenses" value={fmtExpenses(d.expenses)} />
-        {d.expectedCash !== null && <Row label="Expected EOD" value={fmt(d.expectedCash)} />}
+        <Row label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
         <Row
+          label="Expenses"
+          value={fmtExpenses(d.expenses)}
+          tone={toneFor(d.expenses, TONE.expenses)}
+        />
+        {d.expectedCash !== null && d.date <= today && (
+          <Row label="Expected EOD" value={fmt(d.expectedCash)} tone={TONE.expected} />
+        )}
+        <Row
+          tone={d.reported !== null ? TONE.eod : undefined}
           label="Manual EOD"
           value={d.reported !== null ? fmt(d.reported) : status === 'pending' ? 'Pending' : '—'}
         />
@@ -157,11 +182,11 @@ function DayCell({
   );
 }
 
-function Row({ label, value }: { label: React.ReactNode; value: string }) {
+function Row({ label, value, tone }: { label: React.ReactNode; value: string; tone?: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="inline-flex items-center gap-1 text-zinc-500">{label}</span>
-      <span className="font-medium text-zinc-800 dark:text-zinc-200">{value}</span>
+      <span className={`font-medium ${tone ?? 'text-zinc-800 dark:text-zinc-200'}`}>{value}</span>
     </div>
   );
 }
@@ -170,10 +195,12 @@ function Row({ label, value }: { label: React.ReactNode; value: string }) {
 function DayDetail({
   day: d,
   today,
+  isAdmin,
   onClose,
 }: {
   day: AuditDay;
   today: string;
+  isAdmin: boolean;
   onClose: () => void;
 }) {
   const status = auditDayStatus(d, today);
@@ -206,20 +233,50 @@ function DayDetail({
         {/* Totals */}
         <div className="flex flex-wrap items-start gap-6">
           <SummaryStat label="Net sales" value={fmt(d.income - d.expenses)} bold />
-          <SummaryStat label="Total (all modes)" value={fmt(d.income)} />
-          <SummaryStat label="Cash payments" value={fmt(d.cash)} />
-          <SummaryStat label="Expenses" value={fmtExpenses(d.expenses)} />
           <SummaryStat
-            label="Start-of-day cash"
-            value={d.startCash !== null ? fmt(d.startCash) : '—'}
-          />
-          {d.cashOut > 0 && <SummaryStat label="Cash paid out" value={fmtExpenses(d.cashOut)} />}
-          {d.repayments > 0 && <SummaryStat label="Advance repayments" value={fmt(d.repayments)} />}
-          <SummaryStat
-            label="Expected EOD"
-            value={d.expectedCash !== null ? fmt(d.expectedCash) : '—'}
+            label="Total (all modes)"
+            value={fmt(d.income)}
+            tone={toneFor(d.income, TONE.total)}
           />
           <SummaryStat
+            label="Cash payments"
+            value={fmt(d.cash)}
+            tone={toneFor(d.cash, TONE.cash)}
+          />
+          <SummaryStat
+            label="Expenses"
+            value={fmtExpenses(d.expenses)}
+            tone={toneFor(d.expenses, TONE.expenses)}
+          />
+          {isAdmin && d.date <= today && (
+            <>
+              <SummaryStat
+                label="Start-of-day cash"
+                value={d.startCash !== null ? fmt(d.startCash) : '—'}
+              />
+              {d.cashOut > 0 && (
+                <SummaryStat
+                  label="Cash paid out"
+                  value={fmtExpenses(d.cashOut)}
+                  tone={TONE.expenses}
+                />
+              )}
+              {d.repayments > 0 && (
+                <SummaryStat
+                  label="Advance repayments"
+                  value={fmt(d.repayments)}
+                  tone={TONE.cash}
+                />
+              )}
+              <SummaryStat
+                label="Expected EOD"
+                value={d.expectedCash !== null ? fmt(d.expectedCash) : '—'}
+                tone={TONE.expected}
+              />
+            </>
+          )}
+          <SummaryStat
+            tone={d.reported !== null ? TONE.eod : undefined}
             label="Manual EOD"
             value={
               d.reported !== null
@@ -242,11 +299,13 @@ function DayDetail({
               {flagNote(d.variance ?? 0)}
             </p>
           )}
-          <p className="basis-full text-xs text-zinc-500">
-            Expected EOD = start-of-day cash (the previous day’s EOD, or the month’s opening count
-            on the 1st) + cash payments − cash expenses, withdrawals and staff advances. GCash and
-            other non-cash payments aren’t in the drawer.
-          </p>
+          {isAdmin && (
+            <p className="basis-full text-xs text-zinc-500">
+              Expected EOD = start-of-day cash (the previous day’s EOD, or the month’s opening count
+              on the 1st) + cash payments − cash expenses, withdrawals and staff advances. GCash and
+              other non-cash payments aren’t in the drawer.
+            </p>
+          )}
           {status === 'unverified' && (
             <p className="basis-full text-xs text-zinc-500">
               No earlier EOD report or opening cash count to start from, so this report can’t be

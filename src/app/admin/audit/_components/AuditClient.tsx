@@ -131,11 +131,13 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
 
       <div className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
         <p className="mb-4 text-xs text-zinc-500">
-          <AutoIcon className="mr-0.5" /> Income is auto-computed from bookings; Expenses includes
-          every Expenses-module entry (Shopee, salary, utilities, etc.). Net sales = Income −
-          Expenses. A day is <span className="text-red-500">flagged</span> when its Reported EOD
-          doesn't match Income, and <span className="text-amber-600">missing EOD</span> when money
-          moved but no report was filed.
+          <AutoIcon className="mr-0.5" /> Total is every booking payment that day, auto-computed
+          (cash, GCash and other methods); Cash is the part paid in cash. Expenses includes every
+          Expenses-module entry (Shopee, salary, utilities, etc.). Manual EOD is the cash amount
+          staff report at closing. Net sales = Total − Expenses. A day is{' '}
+          <span className="text-red-500">flagged</span> when its Manual EOD doesn't match Total, and{' '}
+          <span className="text-amber-600">missing EOD</span> when money moved but no report was
+          filed.
         </p>
 
         {loadError ? (

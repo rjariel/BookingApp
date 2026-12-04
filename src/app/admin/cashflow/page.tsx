@@ -1,21 +1,20 @@
-import { and, desc, eq, gte, ilike, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ne, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import {
-  bookings,
   cashAdvances,
   cashIncome,
   cashReports,
   cashWithdrawals,
   expenses,
-  paymentModes,
   storeSettings,
   users,
 } from '@/db/schema';
+import { loadDailyPayments } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
-import { phDateStr, phDayBounds } from '@/lib/timezone';
+import { phDateStr } from '@/lib/timezone';
 import CashAdvanceForm from './_components/CashAdvanceForm';
 import CashReportForm from './_components/CashReportForm';
 import IncomeForm from './_components/IncomeForm';
@@ -140,57 +139,21 @@ async function AdminView({ today }: { today: string; actorId: string }) {
   const todayNet = todayIn - todayOut;
 
   // 2b. Booking income for today — an independent, system-derived cross-check
-  // against the manually-reported `todayIn` above. Covers bookings happening
-  // today (any amount paid so far) plus advance bookings for a future date
-  // whose deposit was taken today. `amountPaid` already combines the package
-  // deposit and add-ons payment (see bookings/actions.ts), so it's summed
-  // alone — adding `addonsAmountPaid` on top would double-count it.
-  const { start: todayStart, end: todayEnd } = phDayBounds(new Date(`${today}T00:00:00+08:00`));
-  const todaysBookingRows = await db
-    .select({ amountPaid: bookings.amountPaid })
-    .from(bookings)
-    .where(
-      and(
-        sql`${bookings.status} IN ('completed','confirmed')`,
-        or(
-          and(gte(bookings.startsAt, todayStart), lt(bookings.startsAt, todayEnd)),
-          and(gte(bookings.createdAt, todayStart), lt(bookings.createdAt, todayEnd)),
-        ),
-      ),
-    );
-  const todayBookingIncome = todaysBookingRows.reduce(
-    (sum, r) => sum + parseFloat(r.amountPaid),
-    0,
-  );
+  // against the manually-reported `todayIn` above: every booking payment
+  // collected today (deposits for future dates, and balances or add-ons for
+  // today's sessions), from the payment ledger.
+  const tomorrow = phDateStr(new Date(new Date(`${today}T00:00:00+08:00`).getTime() + 86_400_000));
+  const todayBookingIncome = (await loadDailyPayments(today, tomorrow)).get(today)?.total ?? 0;
   const bookingIncomeVariance = todayIn - todayBookingIncome;
 
   // 2c. Daily booking income, cash vs. total — last 60 days. Bucketed by the
-  // date the payment was actually taken (`createdAt`, in PH time), not the
+  // day each payment was collected (the booking payment ledger), not the
   // booking's event date — so an advance booking's deposit shows up on the
-  // day it was paid, matching the "Expected" figures above. Known limit: a
-  // booking's `amountPaid`/`addonsAmountPaid` are running totals, not a
-  // payment-event ledger — if a balance is paid on a *different* day than
-  // the deposit (e.g. cash on the shoot day), that later payment isn't
-  // separately visible; it's folded into the original (deposit) day's total.
+  // day it was paid and a balance paid at the shoot on the shoot day.
   const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000);
 
-  const [cashModes, dailyBookingRows, dailyReportRows, dailyExpenseRows] = await Promise.all([
-    db.select({ id: paymentModes.id }).from(paymentModes).where(ilike(paymentModes.name, 'cash')),
-    db
-      .select({
-        amountPaid: bookings.amountPaid,
-        addonsAmountPaid: bookings.addonsAmountPaid,
-        paymentModeId: bookings.paymentModeId,
-        addonsPaymentModeId: bookings.addonsPaymentModeId,
-        createdAt: bookings.createdAt,
-      })
-      .from(bookings)
-      .where(
-        and(
-          sql`${bookings.status} IN ('completed','confirmed')`,
-          gte(bookings.createdAt, sixtyDaysAgo),
-        ),
-      ),
+  const [dailyTotals, dailyReportRows, dailyExpenseRows] = await Promise.all([
+    loadDailyPayments(phDateStr(sixtyDaysAgo), tomorrow),
     db
       .select({
         date: cashReports.date,
@@ -206,24 +169,6 @@ async function AdminView({ today }: { today: string; actorId: string }) {
       .from(expenses)
       .where(gte(expenses.spentOn, phDateStr(sixtyDaysAgo))),
   ]);
-
-  const cashModeIds = new Set(cashModes.map((m) => m.id));
-
-  const dailyTotals = new Map<string, { cash: number; total: number }>();
-  for (const row of dailyBookingRows) {
-    const date = phDateStr(row.createdAt);
-    const addonsPaid = parseFloat(row.addonsAmountPaid);
-    const packagePaid = parseFloat(row.amountPaid) - addonsPaid;
-    const cashAmount =
-      (row.paymentModeId && cashModeIds.has(row.paymentModeId) ? packagePaid : 0) +
-      (row.addonsPaymentModeId && cashModeIds.has(row.addonsPaymentModeId) ? addonsPaid : 0);
-    const totalAmount = packagePaid + addonsPaid;
-
-    const entry = dailyTotals.get(date) ?? { cash: 0, total: 0 };
-    entry.cash += cashAmount;
-    entry.total += totalAmount;
-    dailyTotals.set(date, entry);
-  }
 
   const dailyNotes = new Map<string, string[]>();
   const dailyReported = new Map<string, number>();

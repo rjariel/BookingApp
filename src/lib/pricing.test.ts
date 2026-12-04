@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type AddonLine, calcBookingTotal, paymentStatusFor, rebookingDeposit } from './pricing';
+import {
+  type AddonLine,
+  calcBookingTotal,
+  overpaidAmount,
+  overpaymentNoteLine,
+  paymentStatusFor,
+  rebookingDeposit,
+} from './pricing';
 
 describe('calcBookingTotal', () => {
   it('returns the package price when there are no add-ons', () => {
@@ -41,5 +48,31 @@ describe('rebookingDeposit', () => {
 
   it('rounds to 2 decimal places', () => {
     expect(rebookingDeposit(999)).toBe(499.5);
+  });
+});
+
+describe('overpaidAmount', () => {
+  it('returns the extra when more than the total was paid', () => {
+    expect(overpaidAmount(149, 150)).toBe(1);
+    expect(overpaidAmount(149, 1490)).toBe(1341);
+  });
+
+  it('returns 0 for exact, partial and unpaid amounts', () => {
+    expect(overpaidAmount(149, 149)).toBe(0);
+    expect(overpaidAmount(149, 100)).toBe(0);
+    expect(overpaidAmount(149, 0)).toBe(0);
+  });
+
+  it('ignores float noise under a centavo', () => {
+    expect(overpaidAmount(0.3, 0.1 + 0.2)).toBe(0);
+    expect(overpaidAmount(149, 149.004)).toBe(0);
+  });
+});
+
+describe('overpaymentNoteLine', () => {
+  it('formats the amount and trims the reason', () => {
+    expect(overpaymentNoteLine(1, '  Customer said keep the change ')).toBe(
+      'Overpaid ₱1.00: Customer said keep the change',
+    );
   });
 });

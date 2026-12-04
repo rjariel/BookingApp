@@ -1,0 +1,203 @@
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '@/db';
+import { bookingPayments, bookings, clients, paymentModes, users } from '@/db/schema';
+import { overpaidAmount } from '@/lib/pricing';
+import { PH_TIMEZONE } from '@/lib/timezone';
+
+/**
+ * Booking payment ledger. Every change to a booking's amount paid also adds a
+ * `booking_payments` row dated when it happened, so income is counted on the
+ * day the money was collected: a deposit on the day it was paid, a balance or
+ * add-ons on the session day. Server-only (not a Server Action module): the
+ * booking actions and report loaders call these after their own permission
+ * checks.
+ */
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+export type PaymentBucket = 'package' | 'addons';
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Record a change to one bucket's running total. Adds a row for the
+ * difference (negative for a correction) using the method just selected. If
+ * only the method changed, it's a correction of how the most recent payment
+ * was made, so only that bucket's latest row takes the new method. Earlier
+ * payments (e.g. a cash deposit on a past day) keep their method, so past
+ * days' cash figures don't change.
+ */
+export async function recordBucketChange(
+  ex: Executor,
+  change: {
+    bookingId: string;
+    bucket: PaymentBucket;
+    oldAmount: number;
+    newAmount: number;
+    oldModeId: string | null;
+    newModeId: string | null;
+    recordedBy: string | null;
+  },
+): Promise<void> {
+  const delta = round2(change.newAmount - change.oldAmount);
+  if (delta !== 0) {
+    await ex.insert(bookingPayments).values({
+      bookingId: change.bookingId,
+      bucket: change.bucket,
+      amount: delta.toFixed(2),
+      paymentModeId: change.newModeId,
+      recordedBy: change.recordedBy,
+    });
+  } else if ((change.newModeId ?? null) !== (change.oldModeId ?? null)) {
+    const [latest] = await ex
+      .select({ id: bookingPayments.id })
+      .from(bookingPayments)
+      .where(
+        and(
+          eq(bookingPayments.bookingId, change.bookingId),
+          eq(bookingPayments.bucket, change.bucket),
+        ),
+      )
+      .orderBy(desc(bookingPayments.paidAt), desc(bookingPayments.createdAt))
+      .limit(1);
+    if (latest) {
+      await ex
+        .update(bookingPayments)
+        .set({ paymentModeId: change.newModeId })
+        .where(eq(bookingPayments.id, latest.id));
+    }
+  }
+}
+
+/** A payment counts as cash when its method is "Cash" or was left unspecified. */
+const isCashMode = sql`(${paymentModes.name} IS NULL OR lower(${paymentModes.name}) = 'cash')`;
+
+/**
+ * "YYYY-MM-DD" (PH calendar) of a payment. The timezone is inlined (it's a
+ * constant) so the SELECT and GROUP BY expressions are identical; as bound
+ * parameters they'd be $1 and $4 and Postgres would reject the grouping.
+ */
+const paidDay = sql<string>`to_char(${bookingPayments.paidAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
+
+/**
+ * Bookings that still count (not pending, cancelled, no-show or rebooked).
+ * Used for the overpayment list only: income counts every payment whatever
+ * the booking's status, because deposits are non-refundable (see
+ * `loadDailyPayments`).
+ */
+const countedStatus = sql`${bookings.status} IN ('completed','confirmed')`;
+
+function phStart(day: string): Date {
+  return new Date(`${day}T00:00:00+08:00`);
+}
+
+/**
+ * Booking payments per PH calendar day in [startDay, endDayExclusive):
+ * `total` across every method, `cash` for the part paid in cash.
+ */
+export async function loadDailyPayments(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<Map<string, { total: number; cash: number }>> {
+  const rows = await db
+    .select({
+      date: paidDay,
+      total: sql<string>`COALESCE(SUM(${bookingPayments.amount}), 0)`,
+      cash: sql<string>`COALESCE(SUM(CASE WHEN ${isCashMode} THEN ${bookingPayments.amount} ELSE 0 END), 0)`,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    // No booking-status filter: deposits are non-refundable, so money
+    // collected stays on the day it was paid even if the booking is later
+    // cancelled, marked no-show, rebooked, or is still pending. Filtering on
+    // the current status would rewrite past days after their EOD was filed.
+    .where(
+      and(
+        gte(bookingPayments.paidAt, phStart(startDay)),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(paidDay);
+
+  return new Map(
+    rows.map((r) => [r.date, { total: parseFloat(r.total), cash: parseFloat(r.cash) }]),
+  );
+}
+
+export interface DayOverpayment {
+  date: string;
+  bookingId: string;
+  client: string;
+  amount: number;
+}
+
+/**
+ * Overpaid bookings, each placed on the day of its latest payment (the one
+ * that took it over the total), for latest-payment days in the range.
+ */
+export async function loadOverpayments(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<DayOverpayment[]> {
+  const lastPaid = alias(bookingPayments, 'last_paid');
+  const rows = await db
+    .select({
+      bookingId: bookings.id,
+      client: clients.name,
+      amountTotal: bookings.amountTotal,
+      amountPaid: bookings.amountPaid,
+      lastPaidAt: sql<Date>`MAX(${lastPaid.paidAt})`.mapWith((v) => new Date(v)),
+    })
+    .from(bookings)
+    .innerJoin(clients, eq(bookings.clientId, clients.id))
+    .innerJoin(lastPaid, eq(lastPaid.bookingId, bookings.id))
+    .where(and(countedStatus, sql`${bookings.amountPaid} - ${bookings.amountTotal} >= 0.01`))
+    .groupBy(bookings.id, clients.name)
+    .having(
+      and(
+        // Raw SQL params must be strings (the driver won't serialize a Date here).
+        sql`MAX(${lastPaid.paidAt}) >= ${phStart(startDay).toISOString()}::timestamptz`,
+        sql`MAX(${lastPaid.paidAt}) < ${phStart(endDayExclusive).toISOString()}::timestamptz`,
+      ),
+    );
+
+  return rows.map((r) => ({
+    date: r.lastPaidAt.toLocaleDateString('en-CA', { timeZone: PH_TIMEZONE }),
+    bookingId: r.bookingId,
+    client: r.client,
+    amount: overpaidAmount(parseFloat(r.amountTotal), parseFloat(r.amountPaid)),
+  }));
+}
+
+export interface BookingPaymentRow {
+  id: string;
+  bucket: PaymentBucket;
+  amount: number;
+  mode: string | null;
+  paidAt: Date;
+  recordedBy: string | null;
+}
+
+/** A booking's payments, oldest first, for its detail page. */
+export async function loadBookingPayments(bookingId: string): Promise<BookingPaymentRow[]> {
+  const rows = await db
+    .select({
+      id: bookingPayments.id,
+      bucket: bookingPayments.bucket,
+      amount: bookingPayments.amount,
+      mode: paymentModes.name,
+      paidAt: bookingPayments.paidAt,
+      recordedBy: users.name,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .leftJoin(users, eq(bookingPayments.recordedBy, users.id))
+    .where(eq(bookingPayments.bookingId, bookingId))
+    .orderBy(bookingPayments.paidAt, bookingPayments.createdAt);
+
+  return rows.map((r) => ({ ...r, amount: parseFloat(r.amount) }));
+}

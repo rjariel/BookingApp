@@ -148,6 +148,13 @@
       "when": 1796198513513,
       "tag": "0020_sour_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796255852242,
+      "tag": "0021_wet_swordsman",
+      "breakpoints": true
     }
   ]
 }

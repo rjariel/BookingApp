@@ -1,6 +1,7 @@
 'use client';
 
 import { format, parseISO } from 'date-fns';
+import Link from 'next/link';
 import { useRef } from 'react';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
@@ -134,16 +135,22 @@ function DayCell({
         <Row
           label={
             <>
-              <AutoIcon /> Income
+              <AutoIcon /> Total
             </>
           }
           value={fmt(d.income)}
         />
+        <Row label="Cash" value={fmt(d.cash)} />
         <Row label="Expenses" value={fmtExpenses(d.expenses)} />
         <Row
-          label="Reported"
+          label="Manual EOD"
           value={d.reported !== null ? fmt(d.reported) : status === 'pending' ? 'Pending' : '—'}
         />
+        {d.overpayments.length > 0 && (
+          <p className="pt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+            Overpaid +{fmt(d.overpayments.reduce((sum, o) => sum + o.amount, 0))}
+          </p>
+        )}
       </div>
     </button>
   );
@@ -198,10 +205,11 @@ function DayDetail({
         {/* Totals */}
         <div className="flex flex-wrap items-start gap-6">
           <SummaryStat label="Net sales" value={fmt(d.income - d.expenses)} bold />
-          <SummaryStat label="Income" value={fmt(d.income)} />
+          <SummaryStat label="Total (all modes)" value={fmt(d.income)} />
+          <SummaryStat label="Cash payments" value={fmt(d.cash)} />
           <SummaryStat label="Expenses" value={fmtExpenses(d.expenses)} />
           <SummaryStat
-            label="Reported EOD"
+            label="Manual EOD"
             value={
               d.reported !== null
                 ? fmt(d.reported)
@@ -256,6 +264,31 @@ function DayDetail({
                 </li>
               ))}
             </ul>
+          )}
+
+          {d.overpayments.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs text-zinc-500">Overpaid bookings</p>
+              <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+                {d.overpayments.map((o) => (
+                  <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1.5">
+                    <Link
+                      href={`/admin/bookings/${o.bookingId}`}
+                      className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
+                    >
+                      {o.client}
+                    </Link>
+                    <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400">
+                      +{fmt(o.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-zinc-500">
+                Collected more than the booking total (e.g. a tip). It's included in Income and
+                should be in the cash count. Open the booking to see the reason.
+              </p>
+            </div>
           )}
         </div>
       </div>

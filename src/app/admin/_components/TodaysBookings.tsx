@@ -2,6 +2,7 @@ import { and, asc, eq, gte, lt } from 'drizzle-orm';
 import Link from 'next/link';
 import { db } from '@/db';
 import { bookings, clients, packages } from '@/db/schema';
+import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhTime, phDateStr, phDayBounds } from '@/lib/timezone';
 import StatusBadge from '../bookings/_components/StatusBadge';
 
@@ -87,9 +88,20 @@ export default async function TodaysBookings({ date }: { date?: string } = {}) {
                     </p>
                   )}
                   {row.paymentStatus === 'unpaid' && <p className="text-xs text-red-500">Unpaid</p>}
-                  {row.paymentStatus === 'paid' && (
-                    <p className="text-xs text-emerald-600 dark:text-emerald-400">Paid</p>
-                  )}
+                  {row.paymentStatus === 'paid' &&
+                    (() => {
+                      const over = overpaidAmount(
+                        parseFloat(row.amountTotal),
+                        parseFloat(row.amountPaid),
+                      );
+                      return over > 0 ? (
+                        <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                          Overpaid ₱{over.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400">Paid</p>
+                      );
+                    })()}
                 </div>
                 <StatusBadge status={row.status} />
               </div>

@@ -30,6 +30,7 @@ import {
   type OpeningCheck,
   summarizeAuditDays,
 } from '@/lib/audit';
+import { loadDailyPayments, loadOverpayments } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
@@ -54,28 +55,26 @@ export interface DailyTrend {
   expenses: number;
 }
 
+/** First day of the month and of the next one, as PH calendar dates. */
+function monthDayBounds(year: number, month: number): { start: string; end: string } {
+  const next = month === 12 ? { y: year + 1, m: 1 } : { y: year, m: month + 1 };
+  return {
+    start: `${year}-${String(month).padStart(2, '0')}-01`,
+    end: `${next.y}-${String(next.m).padStart(2, '0')}-01`,
+  };
+}
+
 /**
- * Get total income (completed + paid bookings) for a given month.
+ * Total booking income for a month, counted on the days the payments were
+ * collected. Includes deposits on bookings later cancelled, no-show or
+ * rebooked (deposits are non-refundable).
  */
 async function getMonthlyIncome(year: number, month: number): Promise<number> {
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 1);
-
-  const result = await db
-    .select({
-      total: sql<string>`COALESCE(SUM(${bookings.amountPaid}), 0)`.mapWith(Number),
-    })
-    .from(bookings)
-    .where(
-      and(
-        gte(bookings.createdAt, startDate),
-        lt(bookings.createdAt, endDate),
-        sql`${bookings.status} IN ('completed', 'confirmed')`,
-        sql`${bookings.amountPaid} > 0`,
-      ),
-    );
-
-  return result[0]?.total ?? 0;
+  const { start, end } = monthDayBounds(year, month);
+  const days = await loadDailyPayments(start, end);
+  let total = 0;
+  for (const d of days.values()) total += d.total;
+  return Math.round(total * 100) / 100;
 }
 
 /**
@@ -180,22 +179,12 @@ export async function getMonthlyTrend(year: number, month: number): Promise<Dail
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
-  // Daily income
-  const incomeByDay = await db
-    .select({
-      date: sql<string>`DATE(${bookings.createdAt})`,
-      total: sql<string>`COALESCE(SUM(${bookings.amountPaid}), 0)`.mapWith(Number),
-    })
-    .from(bookings)
-    .where(
-      and(
-        gte(bookings.createdAt, startDate),
-        lt(bookings.createdAt, endDate),
-        sql`${bookings.status} IN ('completed', 'confirmed')`,
-        sql`${bookings.amountPaid} > 0`,
-      ),
-    )
-    .groupBy(sql`DATE(${bookings.createdAt})`);
+  // Daily income, on the days payments were collected
+  const { start, end } = monthDayBounds(year, month);
+  const incomeByDay = Array.from(await loadDailyPayments(start, end), ([date, d]) => ({
+    date,
+    total: d.total,
+  }));
 
   // Daily expenses
   const expensesByDay = await db
@@ -288,13 +277,24 @@ export interface AuditExpenseItem {
   amount: number;
 }
 
+/** A booking where more was collected than its total (e.g. a tip). */
+export interface AuditOverpayment {
+  bookingId: string;
+  client: string;
+  amount: number;
+}
+
 export interface AuditDay {
   date: string;
   dayNumber: number;
   inMonth: boolean;
   income: number;
+  /** Part of `income` paid in cash (into the drawer); GCash etc. excluded. */
+  cash: number;
   expenses: number;
   expenseItems: AuditExpenseItem[];
+  /** Bookings paid that day where the amount collected exceeds the total. */
+  overpayments: AuditOverpayment[];
   reported: number | null;
   variance: number | null;
 }
@@ -367,8 +367,9 @@ function weekEndOf(dateStr: string): string {
 /**
  * Per-day audit figures for every date in [start, endInclusive] (PH calendar
  * dates). Income is auto-computed from bookings (packages + add-ons, any
- * payment mode), bucketed by the date each payment was taken (`createdAt`),
- * so an advance booking's deposit lands on the day it was paid. Expenses
+ * payment mode), bucketed by the date each payment was collected (the
+ * booking payment ledger), so an advance booking's deposit lands on the day
+ * it was paid and a balance paid at the session lands on the session day. Expenses
  * pulls every Expenses-module entry regardless of type, so Shopee/Lazada
  * purchases, salary, utilities, etc. are all included, broken down per item.
  * `variance` is Reported EOD minus Income (null when no report was filed).
@@ -379,17 +380,11 @@ async function loadAuditDays(
 ): Promise<Omit<AuditDay, 'dayNumber' | 'inMonth'>[]> {
   const endExclusive = addDays(endInclusive, 1);
 
-  const [bookingRows, expenseRows, reportRows] = await Promise.all([
-    db
-      .select({ amountPaid: bookings.amountPaid, createdAt: bookings.createdAt })
-      .from(bookings)
-      .where(
-        and(
-          sql`${bookings.status} IN ('completed','confirmed')`,
-          gte(bookings.createdAt, new Date(`${start}T00:00:00+08:00`)),
-          lt(bookings.createdAt, new Date(`${endExclusive}T00:00:00+08:00`)),
-        ),
-      ),
+  // Booking income comes from the payment ledger, so each payment counts on
+  // the day it was collected (see src/lib/booking-payments.ts).
+  const [payments, overpayments, expenseRows, reportRows] = await Promise.all([
+    loadDailyPayments(start, endExclusive),
+    loadOverpayments(start, endExclusive),
     db
       .select({
         date: expenses.spentOn,
@@ -406,14 +401,15 @@ async function loadAuditDays(
       .where(and(gte(cashReports.date, start), lt(cashReports.date, endExclusive))),
   ]);
 
-  const dailyIncome = new Map<string, number>();
   const dailyExpenses = new Map<string, number>();
   const dailyExpenseItems = new Map<string, AuditExpenseItem[]>();
   const dailyReported = new Map<string, number>();
+  const dailyOverpayments = new Map<string, AuditOverpayment[]>();
 
-  for (const row of bookingRows) {
-    const date = phDateStr(row.createdAt);
-    dailyIncome.set(date, (dailyIncome.get(date) ?? 0) + parseFloat(row.amountPaid));
+  for (const o of overpayments) {
+    const list = dailyOverpayments.get(o.date) ?? [];
+    list.push({ bookingId: o.bookingId, client: o.client, amount: o.amount });
+    dailyOverpayments.set(o.date, list);
   }
   for (const row of expenseRows) {
     const amount = parseFloat(row.amount);
@@ -431,13 +427,15 @@ async function loadAuditDays(
 
   const days: Omit<AuditDay, 'dayNumber' | 'inMonth'>[] = [];
   for (let date = start; date <= endInclusive; date = addDays(date, 1)) {
-    const income = dailyIncome.get(date) ?? 0;
+    const income = payments.get(date)?.total ?? 0;
     const reported = dailyReported.has(date) ? (dailyReported.get(date) ?? 0) : null;
     days.push({
       date,
       income,
+      cash: payments.get(date)?.cash ?? 0,
       expenses: dailyExpenses.get(date) ?? 0,
       expenseItems: dailyExpenseItems.get(date) ?? [],
+      overpayments: dailyOverpayments.get(date) ?? [],
       reported,
       variance: reported === null ? null : reported - income,
     });

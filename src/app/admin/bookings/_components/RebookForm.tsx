@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import type { ActionResult } from '../actions';
+import OverpaymentConfirm from './OverpaymentConfirm';
 
 type PaymentMode = { id: string; name: string };
 
@@ -43,6 +44,8 @@ export default function RebookForm({
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const defaultDate = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
   const defaultTime = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+  const [amountPaid, setAmountPaid] = useState(requiredDeposit.toFixed(2));
 
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) => {
@@ -123,7 +126,8 @@ export default function RebookForm({
               name="amountPaid"
               min={requiredDeposit}
               step="0.01"
-              defaultValue={requiredDeposit.toFixed(2)}
+              value={amountPaid}
+              onChange={(e) => setAmountPaid(e.target.value)}
               className={inputCls}
               required
             />
@@ -142,6 +146,7 @@ export default function RebookForm({
             </select>
           </label>
         </div>
+        <OverpaymentConfirm total={parseFloat(packagePrice)} paid={parseFloat(amountPaid) || 0} />
       </section>
 
       {/* Notes */}

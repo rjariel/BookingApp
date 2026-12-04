@@ -27,6 +27,20 @@ export function paymentStatusFor(total: number, paid: number): 'unpaid' | 'parti
 }
 
 /**
+ * How much more than the total was collected, rounded to centavos; 0 when the
+ * booking isn't overpaid. Anything under a centavo is treated as float noise.
+ */
+export function overpaidAmount(total: number, paid: number): number {
+  const over = round2(paid - total);
+  return over >= 0.01 ? over : 0;
+}
+
+/** The line appended to a booking's notes when staff confirm an overpayment. */
+export function overpaymentNoteLine(amount: number, reason: string): string {
+  return `Overpaid ₱${amount.toFixed(2)}: ${reason.trim()}`;
+}
+
+/**
  * Rebooking deposit — 50% of the *original* booking's package price, due
  * up front to hold the new date. Applies regardless of what the new
  * booking's package/add-ons end up costing.

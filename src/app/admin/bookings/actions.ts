@@ -18,9 +18,15 @@ import {
   stockLedger,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { recordBucketChange } from '@/lib/booking-payments';
 import { isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
-import { calcBookingTotal, rebookingDeposit } from '@/lib/pricing';
+import {
+  calcBookingTotal,
+  overpaidAmount,
+  overpaymentNoteLine,
+  rebookingDeposit,
+} from '@/lib/pricing';
 import { phMonthBounds } from '@/lib/timezone';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -56,6 +62,36 @@ function getErrorMessage(err: unknown, fallback: string): string {
     return err.message;
   }
   return fallback;
+}
+
+// Collecting more than a booking's total is allowed (a customer sometimes
+// leaves the change), but never silently: staff must tick the confirmation
+// and give a reason, which is appended to the booking's notes so the extra
+// cash can be explained at the end-of-day count. This catches typos such as
+// ₱1,500 for ₱150 before they reach the books.
+type OverpaymentCheck =
+  | { ok: true; amount: number; noteLine: string | null }
+  | { ok: false; error: string };
+
+function checkOverpayment(total: number, paid: number, formData: FormData): OverpaymentCheck {
+  const amount = overpaidAmount(total, paid);
+  if (amount === 0) return { ok: true, amount: 0, noteLine: null };
+  const reason = String(formData.get('overpaymentNote') ?? '').trim();
+  if (formData.get('overpaymentConfirmed') !== '1' || !reason) {
+    return {
+      ok: false,
+      error: `That's ₱${amount.toFixed(2)} more than the total of ₱${total.toFixed(2)}. Correct the amount, or confirm the overpayment and note why.`,
+    };
+  }
+  if (reason.length > 200) {
+    return { ok: false, error: 'Overpayment note is too long (200 characters max).' };
+  }
+  return { ok: true, amount, noteLine: overpaymentNoteLine(amount, reason) };
+}
+
+function appendNoteLine(existing: string | null | undefined, line: string | null): string | null {
+  if (!line) return existing || null;
+  return existing ? `${existing}\n${line}` : line;
 }
 
 // ── Schemas ────────────────────────────────────────────────────────────
@@ -191,6 +227,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     return { ok: false, error: 'Invalid add-ons or items data.' };
   }
 
+  let overpaidBy = 0;
   try {
     const bookingId = await db.transaction(async (tx) => {
       // 1. Resolve or create client
@@ -265,6 +302,9 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
       // can't exceed what the add-ons actually cost.
       const cappedAddonsAmountPaid = Math.min(addonsAmountPaid, addonsTotal);
       const combinedAmountPaid = amountPaid + cappedAddonsAmountPaid;
+      const overpayment = checkOverpayment(amountTotal, combinedAmountPaid, formData);
+      if (!overpayment.ok) throw new Error(overpayment.error);
+      overpaidBy = overpayment.amount;
 
       // 5. Derive payment_status server-side (combined package + add-ons)
       const derivedPaymentStatus =
@@ -295,12 +335,32 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
           paymentModeId,
           addonsAmountPaid: String(cappedAddonsAmountPaid),
           addonsPaymentModeId: cappedAddonsAmountPaid > 0 ? addonsPaymentModeId || null : null,
-          notes: notes ?? null,
+          notes: appendNoteLine(notes, overpayment.noteLine),
           createdBy: actorId,
         })
         .returning({ id: bookings.id });
 
       if (!booking) throw new Error('Failed to create booking.');
+
+      // 6.5. Payment ledger — the deposit and any add-ons payment, dated now.
+      await recordBucketChange(tx, {
+        bookingId: booking.id,
+        bucket: 'package',
+        oldAmount: 0,
+        newAmount: amountPaid,
+        oldModeId: null,
+        newModeId: paymentModeId,
+        recordedBy: actorId,
+      });
+      await recordBucketChange(tx, {
+        bookingId: booking.id,
+        bucket: 'addons',
+        oldAmount: 0,
+        newAmount: cappedAddonsAmountPaid,
+        oldModeId: null,
+        newModeId: cappedAddonsAmountPaid > 0 ? addonsPaymentModeId || null : null,
+        recordedBy: actorId,
+      });
 
       // 7. Insert booking_addons
       if (addonLines.length > 0) {
@@ -361,7 +421,12 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
       action: 'create',
       entityType: 'booking',
       entityId: bookingId,
-      summary: { packageId, addonCount: addonLines.length, itemCount: itemLines.length },
+      summary: {
+        packageId,
+        addonCount: addonLines.length,
+        itemCount: itemLines.length,
+        ...(overpaidBy > 0 && { overpaidBy }),
+      },
     });
 
     revalidatePath('/admin/bookings');
@@ -488,7 +553,10 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
     .select({
       id: bookings.id,
       amountTotal: bookings.amountTotal,
+      amountPaid: bookings.amountPaid,
       addonsAmountPaid: bookings.addonsAmountPaid,
+      paymentModeId: bookings.paymentModeId,
+      notes: bookings.notes,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
@@ -510,27 +578,55 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       error: 'Enter the amount collected before selecting a payment method.',
     };
   }
+  // Every payment needs a method, so cash vs. GCash etc. is always known.
+  if (packagePaid > 0 && !raw.data.paymentModeId) {
+    return { ok: false, error: 'Select how the payment was made.' };
+  }
 
   const combinedPaid = packagePaid + addonsAmountPaid;
   const paymentStatus = combinedPaid <= 0 ? 'unpaid' : combinedPaid >= total ? 'paid' : 'partial';
+  const overpayment = checkOverpayment(total, combinedPaid, formData);
+  if (!overpayment.ok) return { ok: false, error: overpayment.error };
 
-  await db
-    .update(bookings)
-    .set({
-      amountPaid: String(combinedPaid),
-      paymentStatus,
-      // Defense in depth: never persist a payment method against a zero
-      // package payment, even if the guard above is ever bypassed.
-      paymentModeId: packagePaid > 0 ? raw.data.paymentModeId || null : null,
-    })
-    .where(eq(bookings.id, id));
+  const newModeId = packagePaid > 0 ? raw.data.paymentModeId || null : null;
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(bookings)
+      .set({
+        amountPaid: String(combinedPaid),
+        paymentStatus,
+        ...(overpayment.noteLine && {
+          notes: appendNoteLine(booking.notes, overpayment.noteLine),
+        }),
+        // Defense in depth: never persist a payment method against a zero
+        // package payment, even if the guard above is ever bypassed.
+        paymentModeId: newModeId,
+      })
+      .where(eq(bookings.id, id));
+
+    // Ledger: the difference is a payment (or correction) taken today.
+    await recordBucketChange(tx, {
+      bookingId: id,
+      bucket: 'package',
+      oldAmount: parseFloat(booking.amountPaid) - addonsAmountPaid,
+      newAmount: packagePaid,
+      oldModeId: booking.paymentModeId,
+      newModeId,
+      recordedBy: actorId,
+    });
+  });
 
   await logActivity({
     actorId,
     action: 'update_payment',
     entityType: 'booking',
     entityId: id,
-    summary: { amountPaid: combinedPaid, paymentStatus },
+    summary: {
+      amountPaid: combinedPaid,
+      paymentStatus,
+      ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+    },
   });
 
   revalidatePath(`/admin/bookings/${id}`);
@@ -564,6 +660,7 @@ export async function updateBookingAddonsPayment(
       amountTotal: bookings.amountTotal,
       amountPaid: bookings.amountPaid,
       addonsAmountPaid: bookings.addonsAmountPaid,
+      addonsPaymentModeId: bookings.addonsPaymentModeId,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
@@ -595,6 +692,10 @@ export async function updateBookingAddonsPayment(
       error: 'Enter the amount collected before selecting a payment method.',
     };
   }
+  // Every payment needs a method, so cash vs. GCash etc. is always known.
+  if (raw.data.addonsAmountPaid > 0 && !raw.data.addonsPaymentModeId) {
+    return { ok: false, error: 'Select how the add-ons payment was made.' };
+  }
 
   const total = parseFloat(booking.amountTotal);
   const currentAmountPaid = parseFloat(booking.amountPaid);
@@ -603,17 +704,32 @@ export async function updateBookingAddonsPayment(
   const newAmountPaid = currentAmountPaid + (newAddonsAmountPaid - currentAddonsAmountPaid);
   const paymentStatus = newAmountPaid <= 0 ? 'unpaid' : newAmountPaid >= total ? 'paid' : 'partial';
 
-  await db
-    .update(bookings)
-    .set({
-      addonsAmountPaid: String(newAddonsAmountPaid),
-      // Defense in depth: never persist a payment method against a zero
-      // add-ons payment, even if the guard above is ever bypassed.
-      addonsPaymentModeId: newAddonsAmountPaid > 0 ? raw.data.addonsPaymentModeId || null : null,
-      amountPaid: String(newAmountPaid),
-      paymentStatus,
-    })
-    .where(eq(bookings.id, id));
+  const newAddonsModeId = newAddonsAmountPaid > 0 ? raw.data.addonsPaymentModeId || null : null;
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(bookings)
+      .set({
+        addonsAmountPaid: String(newAddonsAmountPaid),
+        // Defense in depth: never persist a payment method against a zero
+        // add-ons payment, even if the guard above is ever bypassed.
+        addonsPaymentModeId: newAddonsModeId,
+        amountPaid: String(newAmountPaid),
+        paymentStatus,
+      })
+      .where(eq(bookings.id, id));
+
+    // Ledger: the difference is an add-ons payment (or correction) taken today.
+    await recordBucketChange(tx, {
+      bookingId: id,
+      bucket: 'addons',
+      oldAmount: currentAddonsAmountPaid,
+      newAmount: newAddonsAmountPaid,
+      oldModeId: booking.addonsPaymentModeId,
+      newModeId: newAddonsModeId,
+      recordedBy: actorId,
+    });
+  });
 
   await logActivity({
     actorId,
@@ -734,6 +850,18 @@ export async function updateBookingAddons(id: string, formData: FormData): Promi
           paymentStatus: newPaymentStatus as 'unpaid' | 'partial' | 'paid',
         })
         .where(eq(bookings.id, id));
+
+      // Ledger: if removing add-ons clamped what was paid for them, record
+      // the reduction as a correction today.
+      await recordBucketChange(tx, {
+        bookingId: id,
+        bucket: 'addons',
+        oldAmount: currentAddonsAmountPaid,
+        newAmount: newAddonsAmountPaid,
+        oldModeId: null,
+        newModeId: null,
+        recordedBy: actorId,
+      });
     });
 
     await logActivity({
@@ -905,6 +1033,8 @@ export async function rebookBooking(
   const endsAt = new Date(startsAt.getTime() + original.durationMin * 60_000);
   const amountTotal = parseFloat(original.packagePrice);
   const paymentStatus = amountPaid >= amountTotal ? 'paid' : amountPaid > 0 ? 'partial' : 'unpaid';
+  const overpayment = checkOverpayment(amountTotal, amountPaid, formData);
+  if (!overpayment.ok) return { ok: false, error: overpayment.error };
 
   try {
     const newBookingId = await db.transaction(async (tx) => {
@@ -931,13 +1061,24 @@ export async function rebookBooking(
           amountPaid: String(amountPaid),
           paymentStatus: paymentStatus as 'unpaid' | 'partial' | 'paid',
           paymentModeId,
-          notes: notes ?? null,
+          notes: appendNoteLine(notes, overpayment.noteLine),
           createdBy: actorId,
           rebookedFromId: originalId,
         })
         .returning({ id: bookings.id });
 
       if (!newBooking) throw new Error('Failed to create rebooked booking.');
+
+      // Ledger: the rebooking deposit, taken now.
+      await recordBucketChange(tx, {
+        bookingId: newBooking.id,
+        bucket: 'package',
+        oldAmount: 0,
+        newAmount: amountPaid,
+        oldModeId: null,
+        newModeId: paymentModeId,
+        recordedBy: actorId ?? null,
+      });
 
       await tx.update(bookings).set({ status: 'rebooked' }).where(eq(bookings.id, originalId));
 
@@ -1003,7 +1144,11 @@ export async function rebookBooking(
       action: 'create',
       entityType: 'booking',
       entityId: newBookingId,
-      summary: { rebookedFromId: originalId, deposit: amountPaid },
+      summary: {
+        rebookedFromId: originalId,
+        deposit: amountPaid,
+        ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+      },
     });
 
     revalidatePath('/admin/bookings');

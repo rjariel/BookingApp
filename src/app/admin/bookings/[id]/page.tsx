@@ -15,8 +15,10 @@ import {
   packages,
   paymentModes,
 } from '@/db/schema';
+import { loadBookingPayments } from '@/lib/booking-payments';
 import { isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
+import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDateTime } from '@/lib/timezone';
 import AddonsEditForm from '../_components/AddonsEditForm';
 import AdvanceBookingPill from '../_components/AdvanceBookingPill';
@@ -100,6 +102,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     .from(paymentModes)
     .where(eq(paymentModes.active, true));
 
+  const payments = await loadBookingPayments(id);
+
   const [addonRows, _itemRows, customAddonsForPackage, linkedGlobalAddons] = await Promise.all([
     // Fetch booking add-ons
     db
@@ -159,6 +163,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     `₱${parseFloat(v).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
   const balanceDue = parseFloat(booking.amountTotal) - parseFloat(booking.amountPaid);
+  const overpaid = overpaidAmount(parseFloat(booking.amountTotal), parseFloat(booking.amountPaid));
 
   // Split the combined total/paid into package (deposit) and add-ons buckets —
   // shown as separate cards so a shop-counter add-ons payment doesn't get
@@ -254,6 +259,17 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 {fmtMoney(String(balanceDue))}
               </span>
             )}
+            {overpaid > 0 && (
+              <span
+                title="More was collected than the booking total. See the notes for why."
+                className="whitespace-nowrap rounded-full bg-amber-500 px-3 py-1 text-sm font-bold text-white dark:bg-amber-500"
+              >
+                <span className="mr-1 text-[10px] font-medium tracking-wide text-amber-100 uppercase">
+                  Overpaid
+                </span>
+                {fmtMoney(String(overpaid))}
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -319,10 +335,16 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 className={`font-semibold ${
                   packageBalance > 0
                     ? 'text-orange-600 dark:text-orange-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
+                    : packageBalance <= -0.01
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {packageBalance > 0 ? fmtMoney(String(packageBalance)) : 'Fully paid'}
+                {packageBalance > 0
+                  ? fmtMoney(String(packageBalance))
+                  : packageBalance <= -0.01
+                    ? `Overpaid ${fmtMoney(String(-packageBalance))} · ${fmtMoney(String(packageAmountPaid))} paid`
+                    : 'Fully paid'}
               </span>
             </div>
             <div className="flex items-center justify-between px-4 py-2.5">
@@ -339,6 +361,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountFieldName="amountPaid"
             modeFieldName="paymentModeId"
             amountHelpText="New cumulative package amount paid (₱) — deposit only, not add-ons"
+            confirmOverpayment
             amountTotal={String(packageTotal)}
             amountPaid={String(packageAmountPaid)}
             paymentModeId={booking.paymentMode?.id ?? null}
@@ -404,6 +427,60 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           </section>
         )}
       </div>
+
+      {/* Payment history — every payment and correction, dated when collected */}
+      <section className="mb-8">
+        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          Payment history
+        </h2>
+        {payments.length === 0 ? (
+          <p className="text-sm text-zinc-400">No payments recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
+            <table className="w-full text-sm">
+              <thead className="bg-zinc-50 text-left text-xs text-zinc-500 dark:bg-zinc-900/50">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Date</th>
+                  <th className="px-4 py-2 font-medium">For</th>
+                  <th className="px-4 py-2 font-medium">Method</th>
+                  <th className="px-4 py-2 font-medium">Recorded by</th>
+                  <th className="px-4 py-2 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td className="whitespace-nowrap px-4 py-2 text-zinc-700 dark:text-zinc-300">
+                      {fmt.format(p.paidAt)}
+                    </td>
+                    <td className="px-4 py-2 text-zinc-700 dark:text-zinc-300">
+                      {p.bucket === 'package' ? 'Package / deposit' : 'Add-ons'}
+                      {p.amount < 0 && (
+                        <span className="ml-1 text-xs text-zinc-400">(correction)</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-zinc-700 dark:text-zinc-300">
+                      {p.mode ?? <span className="text-zinc-400">—</span>}
+                    </td>
+                    <td className="px-4 py-2 text-zinc-500">{p.recordedBy ?? '—'}</td>
+                    <td
+                      className={`whitespace-nowrap px-4 py-2 text-right font-medium ${
+                        p.amount < 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-zinc-900 dark:text-zinc-100'
+                      }`}
+                    >
+                      {p.amount < 0
+                        ? `−${fmtMoney(String(-p.amount))}`
+                        : fmtMoney(String(p.amount))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Notes */}
       <section className="mb-8">

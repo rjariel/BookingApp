@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   boolean,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -55,6 +56,8 @@ export const stockLedgerType = pgEnum('stock_ledger_type', [
   'wastage',
 ]);
 export const cashAdvanceType = pgEnum('cash_advance_type', ['advance', 'repayment']);
+// Which of a booking's two money buckets a payment belongs to.
+export const paymentBucket = pgEnum('payment_bucket', ['package', 'addons']);
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -236,6 +239,34 @@ export const bookings = pgTable('bookings', {
   }),
   ...timestamps,
 });
+
+// One row per payment taken on a booking, dated when it was collected, so
+// daily income lands on the day the money came in (a deposit on the day it
+// was paid, the balance on the session day). `bookings.amount_paid` /
+// `addons_amount_paid` stay as running totals and always equal the sum of
+// these rows per bucket. A negative amount is a correction (e.g. a typo
+// fixed, or add-ons removed after they were paid).
+export const bookingPayments = pgTable(
+  'booking_payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    bucket: paymentBucket('bucket').notNull(),
+    amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+    paymentModeId: uuid('payment_mode_id').references(() => paymentModes.id, {
+      onDelete: 'set null',
+    }),
+    paidAt: timestamp('paid_at', { withTimezone: true }).defaultNow().notNull(),
+    recordedBy: uuid('recorded_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('booking_payments_booking_id_idx').on(t.bookingId),
+    index('booking_payments_paid_at_idx').on(t.paidAt),
+  ],
+);
 
 export const bookingAddons = pgTable('booking_addons', {
   id: uuid('id').primaryKey().defaultRandom(),

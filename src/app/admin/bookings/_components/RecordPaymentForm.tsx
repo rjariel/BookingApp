@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import OverpaymentConfirm from './OverpaymentConfirm';
 
 type PaymentMode = { id: string; name: string };
 
@@ -16,6 +17,8 @@ type Props = {
   amountFieldName?: string;
   modeFieldName?: string;
   amountHelpText?: string;
+  /** Ask staff to confirm (with a reason) when the amount exceeds the total. */
+  confirmOverpayment?: boolean;
 };
 
 const inputCls =
@@ -37,8 +40,10 @@ export default function RecordPaymentForm({
   amountFieldName = 'amountPaid',
   modeFieldName = 'paymentModeId',
   amountHelpText = 'New cumulative total paid (₱) — enter full amount collected so far',
+  confirmOverpayment = false,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(amountPaid);
 
   const [state, formAction, pending] = useActionState(async (_prev: State, fd: FormData) => {
     const result = await action(fd);
@@ -50,7 +55,10 @@ export default function RecordPaymentForm({
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setAmount(amountPaid);
+          setOpen(true);
+        }}
         className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
       >
         {triggerLabel}
@@ -87,9 +95,19 @@ export default function RecordPaymentForm({
             <div>
               <p className="text-zinc-500">Balance</p>
               <p
-                className={`font-semibold ${balance > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-emerald-600 dark:text-emerald-400'}`}
+                className={`font-semibold ${
+                  balance > 0
+                    ? 'text-orange-600 dark:text-orange-400'
+                    : balance <= -0.01
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                }`}
               >
-                {balance > 0 ? fmt(balance) : 'Paid'}
+                {balance > 0
+                  ? fmt(balance)
+                  : balance <= -0.01
+                    ? `Overpaid ${fmt(-balance)}`
+                    : 'Paid'}
               </p>
             </div>
           </div>
@@ -105,15 +123,25 @@ export default function RecordPaymentForm({
             step="0.01"
             min="0"
             required
-            defaultValue={amountPaid}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
             className={inputCls}
           />
         </label>
 
+        {confirmOverpayment && (
+          <OverpaymentConfirm total={parseFloat(amountTotal)} paid={parseFloat(amount) || 0} />
+        )}
+
         <label className="block">
           <span className="block text-xs font-medium text-zinc-500 mb-1">Payment method</span>
-          <select name={modeFieldName} defaultValue={paymentModeId ?? ''} className={selectCls}>
-            <option value="">— unspecified —</option>
+          <select
+            name={modeFieldName}
+            defaultValue={paymentModeId ?? ''}
+            required={(parseFloat(amount) || 0) > 0}
+            className={selectCls}
+          >
+            <option value="">— select —</option>
             {paymentModes.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}

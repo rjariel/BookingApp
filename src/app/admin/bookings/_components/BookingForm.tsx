@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useState } from 'react';
 import type { ActionResult } from '../actions';
+import OverpaymentConfirm from './OverpaymentConfirm';
 
 type Client = { id: string; name: string; phone: string | null; email: string | null };
 type Package = { id: string; name: string; price: string; durationMin: number };
@@ -81,6 +82,8 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
   const [selectedAddons, setSelectedAddons] = useState<Record<string, number>>({});
   // Add-ons are paid as one bucket, via a single method — separate from the deposit.
   const [addonsAmountPaid, setAddonsAmountPaid] = useState('');
+  // Deposit/package amount — controlled so an overpayment can be flagged as it's typed.
+  const [amountPaid, setAmountPaid] = useState('');
   const [addonsPaymentModeId, setAddonsPaymentModeId] = useState('');
 
   // Inventory items — { itemId: qty }
@@ -93,6 +96,10 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
   }, 0);
   const grandTotal = pkgPrice + addonsTotal;
   const hasAddons = Object.values(selectedAddons).some((qty) => qty > 0);
+  // Mirrors the server: add-ons payment is capped at the add-ons total.
+  const totalPaid =
+    (parseFloat(amountPaid) || 0) +
+    (hasAddons ? Math.min(parseFloat(addonsAmountPaid) || 0, addonsTotal) : 0);
 
   // Build JSON for hidden fields before submit
   const addonsJson = JSON.stringify(
@@ -371,6 +378,8 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
               min={0}
               step="0.01"
               placeholder="0.00"
+              value={amountPaid}
+              onChange={(e) => setAmountPaid(e.target.value)}
               className={inputCls}
               required
             />
@@ -389,6 +398,7 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
             </select>
           </label>
         </div>
+        <OverpaymentConfirm total={grandTotal} paid={totalPaid} />
       </section>
 
       {/* ── Notes ─────────────────────────────────────────────────── */}

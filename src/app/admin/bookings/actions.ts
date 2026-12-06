@@ -19,7 +19,7 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { recordBucketChange } from '@/lib/booking-payments';
-import { isRebookable } from '@/lib/booking-rules';
+import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import {
@@ -42,6 +42,9 @@ async function getActorId(): Promise<string | null> {
   const session = await auth();
   return session?.user?.id ?? null;
 }
+
+const LOCKED_ITEMS_ERROR =
+  'Package and add-ons can only be changed on pending or confirmed bookings (admins can also edit completed ones).';
 
 function isExclusionViolation(err: unknown): boolean {
   return (
@@ -798,11 +801,20 @@ export async function updateBookingAddons(id: string, formData: FormData): Promi
   }
 
   const [booking] = await db
-    .select({ id: bookings.id, amountTotal: bookings.amountTotal, packageId: bookings.packageId })
+    .select({
+      id: bookings.id,
+      amountTotal: bookings.amountTotal,
+      packageId: bookings.packageId,
+      status: bookings.status,
+    })
     .from(bookings)
     .where(eq(bookings.id, id))
     .limit(1);
   if (!booking) return { ok: false, error: 'Booking not found.' };
+  const session = await auth();
+  if (!canEditBookingItems(booking.status, session?.user?.role)) {
+    return { ok: false, error: LOCKED_ITEMS_ERROR };
+  }
 
   try {
     await db.transaction(async (tx) => {
@@ -932,9 +944,10 @@ export async function updateBookingPackage(
 
   if (!booking) return { ok: false, error: 'Booking not found.' };
 
-  // Only allow editing pending/confirmed bookings
-  if (!['pending', 'confirmed'].includes(booking.status)) {
-    return { ok: false, error: 'Can only change package for pending or confirmed bookings.' };
+  // Pending/confirmed for anyone; completed for admins only.
+  const session = await auth();
+  if (!canEditBookingItems(booking.status, session?.user?.role)) {
+    return { ok: false, error: LOCKED_ITEMS_ERROR };
   }
 
   // Validate new package exists

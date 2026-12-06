@@ -16,7 +16,7 @@ import {
   paymentModes,
 } from '@/db/schema';
 import { loadBookingPayments } from '@/lib/booking-payments';
-import { isRebookable } from '@/lib/booking-rules';
+import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
 import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDateTime, phDateStr } from '@/lib/timezone';
@@ -78,6 +78,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   if (!booking) notFound();
 
   const canRebook = isRebookable(booking.status);
+  // Admins can still fix a completed booking (e.g. add-ons bought at the shop after the session).
+  const canEditItems = canEditBookingItems(booking.status, session?.user?.role);
 
   const [rebookedInto] =
     booking.status === 'rebooked'
@@ -279,7 +281,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 sm:col-span-1 lg:col-span-2 dark:border-zinc-800 dark:bg-zinc-900/40">
           <div className="flex items-center justify-between">
             <p className="text-xs text-zinc-500">Package</p>
-            {['pending', 'confirmed'].includes(booking.status) && (
+            {canEditItems && (
               <PackageEditor
                 bookingId={id}
                 currentPackageId={booking.packageId}
@@ -305,7 +307,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           availableAddons={availableAddons}
           packagePrice={booking.package?.price ?? '0'}
           currentTotal={booking.amountTotal}
-          canEdit={['pending', 'confirmed'].includes(booking.status)}
+          canEdit={canEditItems}
         />
       </section>
 

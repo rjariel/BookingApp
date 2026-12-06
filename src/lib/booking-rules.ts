@@ -16,3 +16,15 @@ export type RebookableStatus = (typeof REBOOKABLE_STATUSES)[number];
 export function isRebookable(status: string): status is RebookableStatus {
   return (REBOOKABLE_STATUSES as readonly string[]).includes(status);
 }
+
+/**
+ * Whether a booking's package and add-ons can still be changed. Anyone with
+ * the bookings module can edit pending or confirmed bookings; only admins can
+ * edit a completed one (e.g. a client who paid the deposit online and then
+ * bought add-ons at the studio shop after the session). Cancelled, no-show
+ * and rebooked bookings stay locked.
+ */
+export function canEditBookingItems(status: string, role: string | undefined): boolean {
+  if (status === 'pending' || status === 'confirmed') return true;
+  return status === 'completed' && role === 'admin';
+}

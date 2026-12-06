@@ -32,6 +32,8 @@ import {
   summarizeAuditDays,
 } from '@/lib/audit';
 import {
+  type DayBookingPayment,
+  loadDailyBookingPayments,
   loadDailyNonCashByMode,
   loadDailyPayments,
   loadOverpayments,
@@ -316,6 +318,8 @@ export interface AuditDay {
   repayments: number;
   /** Bookings paid that day where the amount collected exceeds the total. */
   overpayments: AuditOverpayment[];
+  /** Each booking paid that day (client, package, amount); sums to `income`. */
+  bookingPayments: Omit<DayBookingPayment, 'date'>[];
   /** Cash in the drawer at the start of the day (previous EOD or opening count). */
   startCash: number | null;
   /** Cash the drawer should hold at the end of the day. */
@@ -434,6 +438,7 @@ async function loadAuditDays(
   const [
     payments,
     nonCashByMode,
+    bookingPaymentsByDay,
     overpayments,
     expenseRows,
     reportRows,
@@ -443,6 +448,7 @@ async function loadAuditDays(
   ] = await Promise.all([
     loadDailyPayments(flowStart, endExclusive),
     loadDailyNonCashByMode(start, endExclusive),
+    loadDailyBookingPayments(start, endExclusive),
     loadOverpayments(start, endExclusive),
     db
       .select({
@@ -550,6 +556,7 @@ async function loadAuditDays(
       advancesOut: round2(dailyAdvancesOut.get(date) ?? 0),
       repayments: dailyRepayments.get(date) ?? 0,
       overpayments: dailyOverpayments.get(date) ?? [],
+      bookingPayments: (bookingPaymentsByDay.get(date) ?? []).map(({ date: _, ...b }) => b),
       startCash,
       expectedCash: expected,
       reported,

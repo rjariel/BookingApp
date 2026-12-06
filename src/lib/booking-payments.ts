@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
-import { bookingPayments, bookings, clients, paymentModes, users } from '@/db/schema';
+import { bookingPayments, bookings, clients, packages, paymentModes, users } from '@/db/schema';
 import { overpaidAmount } from '@/lib/pricing';
 import { PH_TIMEZONE } from '@/lib/timezone';
 
@@ -167,6 +167,75 @@ export async function loadDailyNonCashByMode(
     byDay.set(r.date, list);
   }
   for (const list of byDay.values()) list.sort((a, b) => b.amount - a.amount);
+  return byDay;
+}
+
+export interface DayBookingPayment {
+  date: string;
+  bookingId: string;
+  client: string;
+  packageName: string;
+  /** Collected for this booking that day (package + add-ons, every method). */
+  amount: number;
+  /** Methods used that day; "Cash" stands in for payments with no method. */
+  modes: string[];
+  /** The booking's full price (package + add-ons). */
+  bookingTotal: number;
+}
+
+/**
+ * Booking payments per PH day in [startDay, endDayExclusive), one entry per
+ * booking per day, in the order they were collected. Same rules as
+ * `loadDailyPayments` (no status filter), so each day's amounts add up to its
+ * total paid. Bookings whose payments net to zero that day are left out.
+ */
+export async function loadDailyBookingPayments(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<Map<string, DayBookingPayment[]>> {
+  const rows = await db
+    .select({
+      date: paidDay,
+      bookingId: bookings.id,
+      client: clients.name,
+      packageName: packages.name,
+      bookingTotal: bookings.amountTotal,
+      amount: sql<string>`SUM(${bookingPayments.amount})`,
+      modes: sql<
+        string[]
+      >`array_agg(DISTINCT COALESCE(${paymentModes.name}, 'Cash') ORDER BY COALESCE(${paymentModes.name}, 'Cash'))`,
+      firstPaidAt: sql<string>`MIN(${bookingPayments.paidAt})`,
+    })
+    .from(bookingPayments)
+    .innerJoin(bookings, eq(bookingPayments.bookingId, bookings.id))
+    .innerJoin(clients, eq(bookings.clientId, clients.id))
+    .innerJoin(packages, eq(bookings.packageId, packages.id))
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      and(
+        gte(bookingPayments.paidAt, phStart(startDay)),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(paidDay, bookings.id, clients.name, packages.name)
+    .orderBy(sql`MIN(${bookingPayments.paidAt})`);
+
+  const byDay = new Map<string, DayBookingPayment[]>();
+  for (const r of rows) {
+    const amount = parseFloat(r.amount);
+    if (Math.abs(amount) < 0.005) continue;
+    const list = byDay.get(r.date) ?? [];
+    list.push({
+      date: r.date,
+      bookingId: r.bookingId,
+      client: r.client,
+      packageName: r.packageName,
+      amount,
+      modes: r.modes,
+      bookingTotal: parseFloat(r.bookingTotal),
+    });
+    byDay.set(r.date, list);
+  }
   return byDay;
 }
 

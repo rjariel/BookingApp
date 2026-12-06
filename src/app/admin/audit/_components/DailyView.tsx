@@ -251,6 +251,8 @@ function DayDetail({
         />
       </div>
 
+      <BookingPaymentList items={d.bookingPayments} total={d.income} />
+
       <div className="mt-5 grid gap-6 md:grid-cols-2">
         {/* Cash in the studio */}
         <section>
@@ -455,6 +457,60 @@ function Line({
         {value}
       </dd>
     </div>
+  );
+}
+
+/** Who paid that day: one row per booking, adding up to Total paid. */
+function BookingPaymentList({
+  items,
+  total,
+}: {
+  items: AuditDay['bookingPayments'];
+  total: number;
+}) {
+  return (
+    <section className="mt-5">
+      <h3 className="mb-2 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
+        <span>Bookings paid</span>
+        {items.length > 0 && (
+          <span className="normal-case tracking-normal">
+            {items.length} booking{items.length === 1 ? '' : 's'}
+          </span>
+        )}
+      </h3>
+      {items.length === 0 ? (
+        <p className="text-sm text-zinc-400">No booking payments this day.</p>
+      ) : (
+        <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+          {items.map((b) => (
+            <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1.5">
+              <div className="min-w-0">
+                <Link
+                  href={`/admin/bookings/${b.bookingId}`}
+                  className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
+                >
+                  {b.client}
+                </Link>
+                <p className="text-xs text-zinc-500">
+                  {b.packageName}
+                  <span className="ml-1.5 text-zinc-400">· {b.modes.join(', ')}</span>
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className={`font-medium ${toneFor(b.amount, TONE.total)}`}>{fmt(b.amount)}</p>
+                {Math.abs(b.amount - b.bookingTotal) >= 0.01 && (
+                  <p className="text-xs text-zinc-500">of {fmt(b.bookingTotal)} total</p>
+                )}
+              </div>
+            </li>
+          ))}
+          <li className="flex items-center justify-between gap-4 pt-2 font-medium text-zinc-800 dark:text-zinc-200">
+            <span>Total paid</span>
+            <span className={toneFor(total, TONE.total)}>{fmt(total)}</span>
+          </li>
+        </ul>
+      )}
+    </section>
   );
 }
 

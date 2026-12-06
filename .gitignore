@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Keep the env template
 !.env.example
+
+# Local handoff notes: contain production data; repo is public
+handoff.md

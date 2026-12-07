@@ -8,6 +8,7 @@ import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm
 import { auth } from '@/auth';
 import { db } from '@/db';
 import {
+  bookingPayments,
   bookings,
   cashAdvances,
   cashReports,
@@ -143,37 +144,56 @@ async function getMonthlySalaries(_year: number, _month: number): Promise<number
 }
 
 /**
- * Get bookings breakdown by package for the month.
+ * Package payments for the month, by package, counted on the days the money
+ * was collected (the `booking_payments` ledger), like the rest of the report:
+ * an advance booking's deposit lands in the month it was paid, not the month
+ * of the booking or the session. Revenue includes add-ons, as before
+ * (`amount_paid` did). No booking-status filter: deposits are non-refundable,
+ * so the breakdown sums to the month's income. `count` is the bookings with
+ * money collected this month; a deposit and a balance paid in different
+ * months count the booking in both.
  */
 export async function getPackagesTally(year: number, month: number): Promise<PackageTally[]> {
   await requireModule('cashflow');
 
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 1);
+  const { start, end } = monthDayBounds(year, month);
+
+  // Net money per booking this month (a payment and its correction cancel out)
+  const perBooking = db.$with('per_booking').as(
+    db
+      .select({
+        bookingId: bookingPayments.bookingId,
+        paid: sql<string>`SUM(${bookingPayments.amount})`.as('paid'),
+      })
+      .from(bookingPayments)
+      .where(
+        and(
+          gte(bookingPayments.paidAt, new Date(`${start}T00:00:00+08:00`)),
+          lt(bookingPayments.paidAt, new Date(`${end}T00:00:00+08:00`)),
+        ),
+      )
+      .groupBy(bookingPayments.bookingId),
+  );
 
   const result = await db
+    .with(perBooking)
     .select({
       packageId: bookings.packageId,
       packageName: packages.name,
-      count: sql<number>`COUNT(${bookings.id})`,
-      revenue: sql<string>`COALESCE(SUM(${bookings.amountPaid}), 0)`.mapWith(Number),
+      count: sql<number>`COUNT(*)`,
+      revenue: sql<string>`COALESCE(SUM(${perBooking.paid}), 0)`.mapWith(Number),
     })
-    .from(bookings)
-    .innerJoin(packages, sql`${bookings.packageId} = ${packages.id}`)
-    .where(
-      and(
-        gte(bookings.createdAt, startDate),
-        lt(bookings.createdAt, endDate),
-        sql`${bookings.status} IN ('completed', 'confirmed')`,
-      ),
-    )
+    .from(perBooking)
+    .innerJoin(bookings, eq(bookings.id, perBooking.bookingId))
+    .innerJoin(packages, eq(bookings.packageId, packages.id))
+    .where(sql`ABS(${perBooking.paid}) >= 0.005`)
     .groupBy(bookings.packageId, packages.name);
 
   return result.map((r) => ({
     packageId: r.packageId,
     packageName: r.packageName,
     count: Number(r.count),
-    revenue: r.revenue,
+    revenue: Math.round(r.revenue * 100) / 100,
   }));
 }
 

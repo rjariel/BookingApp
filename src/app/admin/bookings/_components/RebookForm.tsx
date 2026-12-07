@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { durationLabel } from '@/lib/booking-rules';
 import type { ActionResult } from '../actions';
 import OverpaymentConfirm from './OverpaymentConfirm';
 
@@ -76,7 +77,7 @@ export default function RebookForm({
         <p className="text-xs uppercase tracking-wide text-zinc-500">Rebooking</p>
         <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">{clientName}</p>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {packageName} — {fmtMoney(parseFloat(packagePrice))} ({durationMin} min)
+          {packageName} — {fmtMoney(parseFloat(packagePrice))} ({durationLabel(durationMin)})
         </p>
       </div>
 

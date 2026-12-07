@@ -15,7 +15,13 @@ import {
   paymentModes,
 } from '@/db/schema';
 import { loadBookingPayments } from '@/lib/booking-payments';
-import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
+import {
+  canEditBookingAddons,
+  canEditBookingItems,
+  durationLabel,
+  isRebookable,
+  usesStudioTime,
+} from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
 import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
@@ -76,8 +82,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   if (!booking) notFound();
 
   const canRebook = isRebookable(booking.status);
-  // Admins can still fix a completed booking (e.g. add-ons bought at the shop after the session).
+  // Admins can still change the package on a completed booking.
   const canEditItems = canEditBookingItems(booking.status, session?.user?.role);
+  // Add-ons stay editable on completed bookings for everyone (bought at the shop after the session).
+  const canEditAddons = canEditBookingAddons(booking.status);
 
   const [rebookedInto] =
     booking.status === 'rebooked'
@@ -298,14 +306,22 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               {fmtPhDate.format(booking.startsAt)}
             </Detail>
             <Detail icon="duration" label={`${booking.package?.name ?? 'Package'} duration`}>
-              {booking.package?.durationMin ?? 0} min
+              {durationLabel(booking.package?.durationMin ?? 0)}
             </Detail>
-            <Detail icon="start" label="Shoot starts">
-              {fmtPhTime.format(booking.startsAt)}
-            </Detail>
-            <Detail icon="end" label="Shoot ends">
-              {fmtPhTime.format(booking.endsAt)}
-            </Detail>
+            {usesStudioTime(booking.package?.durationMin ?? 0) ? (
+              <>
+                <Detail icon="start" label="Shoot starts">
+                  {fmtPhTime.format(booking.startsAt)}
+                </Detail>
+                <Detail icon="end" label="Shoot ends">
+                  {fmtPhTime.format(booking.endsAt)}
+                </Detail>
+              </>
+            ) : (
+              <Detail icon="start" label="Visit time">
+                {fmtPhTime.format(booking.startsAt)}
+              </Detail>
+            )}
             <Detail icon="created" label="Created" muted>
               {fmt.format(booking.createdAt)}
             </Detail>
@@ -404,7 +420,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
-            canEditItems={canEditItems}
+            canEditItems={canEditAddons}
             action={async (formData: FormData) => {
               'use server';
               return saveBookingAddons(id, formData);

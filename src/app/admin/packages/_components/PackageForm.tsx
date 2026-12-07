@@ -40,10 +40,10 @@ export default function PackageForm({ pkg, action, submitLabel }: Props) {
           defaultValue={pkg ? String(pkg.price) : '0'}
         />
         <Field
-          label="Duration (minutes)"
+          label="Duration (minutes, 0 = no studio time, e.g. print-only)"
           name="durationMin"
           type="number"
-          min="1"
+          min="0"
           defaultValue={String(pkg?.durationMin ?? 60)}
         />
       </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useId, useState } from 'react';
+import { durationLabel, usesStudioTime } from '@/lib/booking-rules';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
 import type { ActionResult } from '../actions';
@@ -229,7 +230,7 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
           >
             {packages.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {formatPrice(p.price)} ({p.durationMin} min)
+                {p.name} — {formatPrice(p.price)} ({durationLabel(p.durationMin)})
               </option>
             ))}
           </select>
@@ -264,7 +265,13 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
           </label>
         </div>
 
-        {endsAt && (
+        {selectedPkg && !usesStudioTime(selectedPkg.durationMin) && (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            No studio time — this visit doesn&apos;t block the schedule.
+          </p>
+        )}
+
+        {endsAt && selectedPkg && usesStudioTime(selectedPkg.durationMin) && (
           <div className="rounded-lg border border-zinc-200 bg-blue-50 p-4 dark:border-zinc-700 dark:bg-blue-950/20">
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
               Estimated End Time

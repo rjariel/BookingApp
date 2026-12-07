@@ -19,6 +19,11 @@ describe('computeFreeSlots', () => {
     expect(slots).toHaveLength(0);
   });
 
+  it('ignores zero-length (no studio time) bookings', () => {
+    const slots = computeFreeSlots(date, [{ startsAt: h(12), endsAt: h(12) }]);
+    expect(slots).toEqual([{ start: h(9), end: h(18) }]);
+  });
+
   it('splits window around a mid-day booking', () => {
     const slots = computeFreeSlots(date, [{ startsAt: h(11), endsAt: h(13) }]);
     expect(slots).toHaveLength(2);

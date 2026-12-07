@@ -48,8 +48,11 @@ export function computeFreeSlots(
 
   if (windowStart >= windowEnd) return [];
 
-  // Sort bookings by start time.
-  const sorted = [...bookings].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  // Sort bookings by start time. Zero-length bookings (no-studio-time packages,
+  // e.g. print-only visits) occupy no time, so they never split a free slot.
+  const sorted = [...bookings]
+    .filter((b) => b.endsAt > b.startsAt)
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
   const free: TimeRange[] = [];
   let cursor = windowStart;

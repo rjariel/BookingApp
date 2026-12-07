@@ -14,7 +14,8 @@ const packageSchema = z.object({
     .string()
     .regex(/^\d+(\.\d{1,2})?$/, 'Enter a valid price (e.g. 1500.00)')
     .default('0'),
-  durationMin: z.coerce.number().int().min(1, 'Duration must be at least 1 minute').default(60),
+  // 0 = no studio time (e.g. print-only visits); see usesStudioTime.
+  durationMin: z.coerce.number().int().min(0, 'Duration cannot be negative').default(60),
   details: z.string().max(2000).optional(),
 });
 

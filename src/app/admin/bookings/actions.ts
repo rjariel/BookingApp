@@ -19,7 +19,7 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { recordBucketChange } from '@/lib/booking-payments';
-import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
+import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import {
@@ -45,7 +45,9 @@ async function getActorId(): Promise<string | null> {
 }
 
 const LOCKED_ITEMS_ERROR =
-  'Package and add-ons can only be changed on pending or confirmed bookings (admins can also edit completed ones).';
+  'The package can only be changed on pending or confirmed bookings (admins can also edit completed ones).';
+const LOCKED_ADDONS_ERROR =
+  'Add-ons cannot be changed on a cancelled, no-show or rebooked booking.';
 
 function isExclusionViolation(err: unknown): boolean {
   return (
@@ -670,7 +672,7 @@ const saveAddonsSchema = z.object({
  * Saves the booking's add-ons and the add-ons payment together. Any active
  * add-on can be picked (not only the package's). Lines already on the booking
  * keep the price they were sold at; new lines take today's price. Changing the
- * lines follows `canEditBookingItems`; recording a payment doesn't. The amount
+ * lines follows `canEditBookingAddons`; recording a payment doesn't. The amount
  * is the cumulative add-ons amount paid, with no upper limit (going over the
  * add-ons total shows as overpaid on the booking and in the audit). An optional
  * note is appended
@@ -725,11 +727,8 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   const linesChanged =
     current.length !== newQty.size || current.some((r) => newQty.get(r.addonId) !== r.qty);
 
-  if (linesChanged) {
-    const session = await auth();
-    if (!canEditBookingItems(booking.status, session?.user?.role)) {
-      return { ok: false, error: LOCKED_ITEMS_ERROR };
-    }
+  if (linesChanged && !canEditBookingAddons(booking.status)) {
+    return { ok: false, error: LOCKED_ADDONS_ERROR };
   }
 
   // Price each line: existing lines keep their sold price; new ones must be active.

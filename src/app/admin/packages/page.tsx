@@ -9,6 +9,7 @@ import { requireModule } from '@/lib/permissions';
 export const metadata = { title: 'Packages — BookingApp' };
 
 function formatDuration(minutes: number): string {
+  if (minutes === 0) return 'No studio time';
   if (minutes < 60) return `${minutes}m`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

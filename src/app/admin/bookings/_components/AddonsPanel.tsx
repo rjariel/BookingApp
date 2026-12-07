@@ -20,7 +20,7 @@ type Props = {
   paymentModes: PaymentMode[];
   /** The session's date ("YYYY-MM-DD", PH), used to default "Date paid". */
   sessionDate: string;
-  /** Changing the add-on lines follows `canEditBookingItems`; payments are always allowed. */
+  /** Changing the add-on lines follows `canEditBookingAddons`; payments are always allowed. */
   canEditItems: boolean;
   action: (formData: FormData) => Promise<{ ok: boolean; error?: string } | undefined>;
 };
@@ -205,8 +205,8 @@ export default function AddonsPanel({
           )
         ) : (
           <p className="text-xs text-zinc-500">
-            Add-ons on a completed booking can only be changed by an admin. You can still record a
-            payment.
+            Add-ons can't be changed on a cancelled, no-show or rebooked booking. You can still
+            record a payment.
           </p>
         )}
       </fieldset>

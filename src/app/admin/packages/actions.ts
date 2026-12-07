@@ -262,7 +262,8 @@ export async function linkGlobalAddon(packageId: string, addonId: string): Promi
     .where(and(eq(packageAddons.packageId, packageId), eq(packageAddons.addonId, addonId)))
     .limit(1);
 
-  if (existing) return { ok: false, error: 'Add-on already linked to this package.' };
+  // Already linked: nothing to do (the checkbox may have been stale).
+  if (existing) return { ok: true, data: undefined };
 
   await db.insert(packageAddons).values({ packageId, addonId });
 
@@ -294,7 +295,8 @@ export async function unlinkGlobalAddon(packageId: string, addonId: string): Pro
     .where(and(eq(packageAddons.packageId, packageId), eq(packageAddons.addonId, addonId)))
     .limit(1);
 
-  if (!existing) return { ok: false, error: 'Add-on not linked to this package.' };
+  // Already unlinked: nothing to do.
+  if (!existing) return { ok: true, data: undefined };
 
   await db
     .delete(packageAddons)

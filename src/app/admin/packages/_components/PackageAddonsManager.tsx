@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useActionState, useState } from 'react';
 import type { Addon } from '@/db/schema';
 import {
@@ -19,6 +20,40 @@ export default function PackageAddonsManager({ packageId, globalAddons, customAd
   const [customName, setCustomName] = useState('');
   const [customPrice, setCustomPrice] = useState('');
   const [linking, setLinking] = useState<string | null>(null);
+  const router = useRouter();
+  // Optimistic: the box flips on click, then the server confirms (or we revert).
+  const [linkedIds, setLinkedIds] = useState(
+    () => new Set(globalAddons.filter((a) => a.isLinked).map((a) => a.id)),
+  );
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  async function toggleGlobalAddon(addonId: string, link: boolean) {
+    setLinkError(null);
+    setLinking(addonId);
+    const flip = (on: boolean) =>
+      setLinkedIds((prev) => {
+        const next = new Set(prev);
+        if (on) next.add(addonId);
+        else next.delete(addonId);
+        return next;
+      });
+    flip(link);
+    try {
+      const result = link
+        ? await linkGlobalAddon(packageId, addonId)
+        : await unlinkGlobalAddon(packageId, addonId);
+      if (!result.ok) {
+        flip(!link);
+        setLinkError(result.error);
+      }
+    } catch {
+      flip(!link);
+      setLinkError('Could not save. Check your connection and try again.');
+    } finally {
+      setLinking(null);
+      router.refresh();
+    }
+  }
 
   type State = { ok: boolean; error?: string } | null;
   const [customState, customAction, customPending] = useActionState(
@@ -40,9 +75,6 @@ export default function PackageAddonsManager({ packageId, globalAddons, customAd
     null as State,
   );
 
-  const _availableGlobalAddons = globalAddons.filter((a) => !a.isLinked);
-  const _linkedGlobalAddons = globalAddons.filter((a) => a.isLinked);
-
   return (
     <div className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
       <h2 className="mb-4 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Add-ons</h2>
@@ -61,16 +93,8 @@ export default function PackageAddonsManager({ packageId, globalAddons, customAd
               >
                 <input
                   type="checkbox"
-                  checked={addon.isLinked}
-                  onChange={async (e) => {
-                    setLinking(addon.id);
-                    if (e.target.checked) {
-                      await linkGlobalAddon(packageId, addon.id);
-                    } else {
-                      await unlinkGlobalAddon(packageId, addon.id);
-                    }
-                    setLinking(null);
-                  }}
+                  checked={linkedIds.has(addon.id)}
+                  onChange={(e) => toggleGlobalAddon(addon.id, e.target.checked)}
                   disabled={linking === addon.id}
                   className="h-4 w-4 rounded border-zinc-300 text-zinc-900 dark:border-zinc-600"
                 />
@@ -85,6 +109,11 @@ export default function PackageAddonsManager({ packageId, globalAddons, customAd
           </div>
         ) : (
           <p className="text-xs text-zinc-500">No global add-ons available.</p>
+        )}
+        {linkError && (
+          <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+            {linkError}
+          </p>
         )}
       </div>
 

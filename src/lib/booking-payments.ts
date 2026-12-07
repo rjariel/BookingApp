@@ -177,8 +177,10 @@ export interface DayBookingPayment {
   packageName: string;
   /** Collected for this booking that day (package + add-ons, every method). */
   amount: number;
-  /** Methods used that day; "Cash" stands in for payments with no method. */
+  /** Methods with money moving that day; "Cash" stands in for payments with no method. */
   modes: string[];
+  /** Net per method that day, largest first (a correction can make one negative). */
+  byMode: { mode: string; amount: number }[];
   /** The booking's full price (package + add-ons). */
   bookingTotal: number;
   /** Session date, "YYYY-MM-DD" (PH). Later than `date` = paid in advance. */
@@ -210,9 +212,6 @@ export async function loadDailyBookingPayments(
       bookingTotal: bookings.amountTotal,
       sessionDate: sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`,
       amount: sql<string>`SUM(${bookingPayments.amount})`,
-      modes: sql<
-        string[]
-      >`array_agg(DISTINCT COALESCE(${paymentModes.name}, 'Cash') ORDER BY COALESCE(${paymentModes.name}, 'Cash'))`,
       firstPaidAt: sql<string>`MIN(${bookingPayments.paidAt})`,
     })
     .from(bookingPayments)
@@ -228,6 +227,37 @@ export async function loadDailyBookingPayments(
     )
     .groupBy(paidDay, bookings.id, clients.name, packages.name)
     .orderBy(sql`MIN(${bookingPayments.paidAt})`);
+
+  // Net per method, per booking per day. A booking is listed when any method
+  // moved, even if the day nets to zero (e.g. +₱149 cash and a −₱149 GCash
+  // correction), so cash in the drawer always has a name next to it.
+  const modeName = sql<string>`COALESCE(${paymentModes.name}, 'Cash')`;
+  const modeRows = await db
+    .select({
+      date: paidDay,
+      bookingId: bookingPayments.bookingId,
+      mode: modeName,
+      amount: sql<string>`SUM(${bookingPayments.amount})`,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      and(
+        gte(bookingPayments.paidAt, phStart(startDay)),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(paidDay, bookingPayments.bookingId, modeName);
+  const byModeFor = new Map<string, { mode: string; amount: number }[]>();
+  for (const m of modeRows) {
+    const amount = round2(parseFloat(m.amount));
+    if (Math.abs(amount) < 0.005) continue;
+    const key = `${m.date}|${m.bookingId}`;
+    const list = byModeFor.get(key) ?? [];
+    list.push({ mode: m.mode, amount });
+    byModeFor.set(key, list);
+  }
+  for (const list of byModeFor.values()) list.sort((a, b) => b.amount - a.amount);
 
   // Paid on each earlier day, per booking, so every row knows the balance as of
   // its own day (stable: a later payment doesn't change a past day's figure).
@@ -264,7 +294,8 @@ export async function loadDailyBookingPayments(
   const byDay = new Map<string, DayBookingPayment[]>();
   for (const r of rows) {
     const amount = parseFloat(r.amount);
-    if (Math.abs(amount) < 0.005) continue;
+    const byMode = byModeFor.get(`${r.date}|${r.bookingId}`) ?? [];
+    if (byMode.length === 0) continue;
     const paidBefore = paidBeforeDay(r.bookingId, r.date);
     const list = byDay.get(r.date) ?? [];
     list.push({
@@ -273,7 +304,8 @@ export async function loadDailyBookingPayments(
       client: r.client,
       packageName: r.packageName,
       amount,
-      modes: r.modes,
+      modes: byMode.map((m) => m.mode),
+      byMode,
       bookingTotal: parseFloat(r.bookingTotal),
       sessionDate: r.sessionDate,
       paidBefore: round2(paidBefore),

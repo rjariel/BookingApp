@@ -495,7 +495,17 @@ function BookingPaymentList({
                 </p>
                 <p className="text-xs text-zinc-500">
                   {b.packageName}
-                  <span className="ml-1.5 text-zinc-400">· {b.modes.join(', ')}</span>
+                  <span className="ml-1.5 text-zinc-400">
+                    ·{' '}
+                    {b.byMode.some((m) => m.amount < 0)
+                      ? b.byMode
+                          .map(
+                            (m) =>
+                              `${m.mode} ${m.amount < 0 ? '−' : '+'}${fmt(Math.abs(m.amount))}`,
+                          )
+                          .join(' · ')
+                      : b.modes.join(', ')}
+                  </span>
                 </p>
               </div>
               <div className="shrink-0 text-right">

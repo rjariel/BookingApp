@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import { bookings, clients, packages } from '@/db/schema';
+import { isAdvanceBooking } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import { fmtPhTime, PH_TIMEZONE, phMonthBounds, phMonthStr, validMonthParam } from '@/lib/timezone';
-import AdvanceBookingPill from './_components/AdvanceBookingPill';
+import AdvanceIcon from './_components/AdvanceIcon';
 import ClearMonthButton from './_components/ClearMonthButton';
 import MonthFilter from './_components/MonthFilter';
 import StatusBadge from './_components/StatusBadge';
@@ -99,14 +100,16 @@ export default async function BookingsPage({ searchParams }: Props) {
               className="flex items-center justify-between px-4 py-4 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {row.client?.name ?? '—'}
+                <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                  {isAdvanceBooking(row.startsAt) && (
+                    <AdvanceIcon label="Advance booking: session on a later day" />
+                  )}
+                  <span className="truncate">{row.client?.name ?? '—'}</span>
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 truncate text-xs text-zinc-500">
                   {row.package?.name} · {fmtDate.format(row.startsAt)},{' '}
                   {fmtTime.format(row.startsAt)} – {fmtTime.format(row.endsAt)}
                 </p>
-                <AdvanceBookingPill startsAt={row.startsAt} className="mt-1.5" />
               </div>
               <div className="ml-4 flex items-center gap-4">
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">

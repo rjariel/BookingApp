@@ -3,6 +3,7 @@
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { useRef } from 'react';
+import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
 import { AutoIcon, flagNote, fmt, fmtExpenses, issueFlag, TONE, toneFor } from './shared';
@@ -508,16 +509,21 @@ function BookingPaymentList({
           {items.map((b) => (
             <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
-                <p className="flex items-center gap-1.5">
-                  {b.sessionDate > date && <AdvanceIcon sessionDate={b.sessionDate} />}
+                <p className="flex min-w-0 items-center gap-1.5">
+                  {b.sessionDate > date && (
+                    <AdvanceIcon
+                      label={`Advance booking: session ${format(parseISO(b.sessionDate), 'EEE, MMM d')}`}
+                    />
+                  )}
                   <Link
                     href={`/admin/bookings/${b.bookingId}`}
-                    className="text-zinc-800 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-800 dark:text-zinc-200 dark:decoration-zinc-600 dark:hover:decoration-zinc-200"
+                    title={b.client}
+                    className="min-w-0 truncate text-zinc-800 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-800 dark:text-zinc-200 dark:decoration-zinc-600 dark:hover:decoration-zinc-200"
                   >
                     {b.client}
                   </Link>
                 </p>
-                <p className="text-xs text-zinc-500">
+                <p className="truncate text-xs text-zinc-500">
                   {b.packageName}
                   <span className="ml-1.5 text-zinc-400">
                     ·{' '}
@@ -532,7 +538,7 @@ function BookingPaymentList({
                   </span>
                   {b.sessionDate > date && (
                     <span className="ml-1.5 text-violet-600 dark:text-violet-400">
-                      · for {format(parseISO(b.sessionDate), 'EEE, MMM d')}
+                      · for {format(parseISO(b.sessionDate), 'MMM d')}
                     </span>
                   )}
                 </p>
@@ -551,24 +557,6 @@ function BookingPaymentList({
         </ul>
       )}
     </section>
-  );
-}
-
-/** Paid before the session day: "ADV Booking" and the session's date. */
-/** Paid ahead of the session: a small violet calendar icon before the client name. */
-function AdvanceIcon({ sessionDate }: { sessionDate: string }) {
-  const label = `Advance booking: session ${format(parseISO(sessionDate), 'EEE, MMM d')}`;
-  return (
-    <span title={label} className="inline-flex shrink-0 text-violet-600 dark:text-violet-400">
-      <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="h-3.5 w-3.5">
-        <path
-          fillRule="evenodd"
-          d="M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A.75.75 0 0 1 5.75 2Zm-1 5.5c-.69 0-1.25.56-1.25 1.25v6.5c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25v-6.5c0-.69-.56-1.25-1.25-1.25H4.75Z"
-          clipRule="evenodd"
-        />
-      </svg>
-      <span className="sr-only">{label}</span>
-    </span>
   );
 }
 

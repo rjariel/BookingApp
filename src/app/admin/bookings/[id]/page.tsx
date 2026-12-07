@@ -26,6 +26,7 @@ import { requireModule } from '@/lib/permissions';
 import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import AddonsPanel from '../_components/AddonsPanel';
+import AdvanceIcon from '../_components/AdvanceIcon';
 import DeleteBookingButton from '../_components/DeleteBookingButton';
 import NotesForm from '../_components/NotesForm';
 import PackageEditor from '../_components/PackageEditor';
@@ -249,8 +250,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           </h2>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <StatusBadge status={booking.status} />
-            <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {booking.client?.name ?? '—'}
+            <h1 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              {isAdvance && (
+                <AdvanceIcon
+                  label={`Advance booking: shoot ${fmtShortDay.format(booking.startsAt)}`}
+                />
+              )}
+              <span className="truncate">{booking.client?.name ?? '—'}</span>
             </h1>
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               <span className="whitespace-nowrap rounded-full bg-zinc-900 px-3 py-1 text-sm font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
@@ -282,9 +288,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           </div>
           {isAdvance && (
             <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="rounded-full bg-violet-600 px-2.5 py-0.5 font-semibold text-white dark:bg-violet-500">
-                ADV Booking
-              </span>
               <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:ring-emerald-800">
                 {firstPaidAt ? 'Paid' : 'Booked'} {fmtShortDay.format(advanceFrom)}
                 {!firstPaidAt && ' · not paid yet'}

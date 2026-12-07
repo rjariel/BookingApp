@@ -2,8 +2,9 @@ import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import Link from 'next/link';
 import { db } from '@/db';
 import { bookings, clients, packages } from '@/db/schema';
+import { isAdvanceBooking } from '@/lib/booking-timing';
 import { fmtPhDate, fmtPhTime, phDayBounds } from '@/lib/timezone';
-import AdvanceBookingPill from '../bookings/_components/AdvanceBookingPill';
+import AdvanceIcon from '../bookings/_components/AdvanceIcon';
 
 const fmtDate = fmtPhDate;
 const fmtTime = fmtPhTime;
@@ -57,14 +58,16 @@ export default async function AdvanceBookings() {
               className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {row.client?.name ?? '—'}
+                <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                  {isAdvanceBooking(row.startsAt) && (
+                    <AdvanceIcon label="Advance booking: session on a later day" />
+                  )}
+                  <span className="truncate">{row.client?.name ?? '—'}</span>
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 truncate text-xs text-zinc-500">
                   {row.package?.name} · {fmtDate.format(row.startsAt)},{' '}
                   {fmtTime.format(row.startsAt)} – {fmtTime.format(row.endsAt)}
                 </p>
-                <AdvanceBookingPill startsAt={row.startsAt} className="mt-1.5" />
               </div>
               <div className="ml-4 shrink-0 text-sm font-medium text-zinc-700 dark:text-zinc-300">
                 ₱

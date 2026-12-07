@@ -146,8 +146,8 @@ export default async function AdminDashboard({ searchParams }: Props) {
             <TodaysBookings date={selectedDate} />
           </Suspense>
         </div>
-        {/* Phones/tablets: cards first (compact 2x2) so the day's numbers are visible
-            without scrolling. lg: right column, lg:pt-8 lines them up with the list. */}
+        {/* Phones/tablets: the Today card comes first so the day's numbers are visible
+            without scrolling. lg: right column, lg:pt-8 lines it up with the list. */}
         <aside className="order-first lg:order-none lg:pt-8">
           <Suspense fallback={<Skeleton className="h-20" />}>
             <SnapshotBar isAdmin={isAdmin} />

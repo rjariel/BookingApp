@@ -61,23 +61,40 @@ async function getSnapshot() {
 
 const fmt = (n: number) => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
-function StatCard({
+function Row({
   label,
   value,
-  sub,
-  children,
+  detail,
+  strong,
+  tone,
 }: {
   label: string;
   value: string | number;
-  sub?: string;
-  children?: React.ReactNode;
+  detail?: string;
+  strong?: boolean;
+  tone?: 'positive' | 'negative';
 }) {
+  const toneCls =
+    tone === 'negative'
+      ? 'text-red-600 dark:text-red-400'
+      : tone === 'positive'
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : 'text-zinc-900 dark:text-zinc-100';
   return (
-    <div className="flex flex-col gap-1 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <span className="text-xs font-medium text-zinc-500 uppercase tracking-wide">{label}</span>
-      <span className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{value}</span>
-      {sub && <span className="text-xs text-zinc-400">{sub}</span>}
-      {children}
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <div className="min-w-0">
+        <p
+          className={`text-sm ${strong ? 'font-semibold text-zinc-900 dark:text-zinc-100' : 'text-zinc-600 dark:text-zinc-400'}`}
+        >
+          {label}
+        </p>
+        {detail && <p className="mt-0.5 truncate text-xs text-zinc-400">{detail}</p>}
+      </div>
+      <p
+        className={`shrink-0 tabular-nums ${strong ? 'text-base font-semibold' : 'text-sm font-medium'} ${toneCls}`}
+      >
+        {value}
+      </p>
     </div>
   );
 }
@@ -85,7 +102,7 @@ function StatCard({
 export default async function SnapshotBar({ isAdmin }: { isAdmin: boolean }) {
   const snap = await getSnapshot();
 
-  const bookingsSub =
+  const bookingsDetail =
     [
       snap.pending > 0 && `${snap.pending} pending`,
       snap.confirmed > 0 && `${snap.confirmed} confirmed`,
@@ -95,42 +112,33 @@ export default async function SnapshotBar({ isAdmin }: { isAdmin: boolean }) {
       .filter(Boolean)
       .join(' · ') || 'none yet';
 
+  const revenueDetail =
+    snap.revenueByMode.length === 0
+      ? 'no payments yet'
+      : snap.revenueByMode.map((m) => `${m.name} ${fmt(m.total)}`).join(' · ');
+
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-1">
-      <StatCard label="Bookings today" value={snap.total} sub={bookingsSub} />
-
-      {isAdmin && (
-        <>
-          <StatCard
-            label="Revenue today"
-            value={fmt(snap.totalRevenue)}
-            sub={snap.revenueByMode.length === 0 ? 'no payments yet' : undefined}
-          >
-            {snap.revenueByMode.length > 0 && (
-              <div className="mt-1 space-y-0.5">
-                {snap.revenueByMode.map((m) => (
-                  <div key={m.name} className="flex justify-between text-xs text-zinc-400">
-                    <span>{m.name}</span>
-                    <span>{fmt(m.total)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </StatCard>
-
-          <StatCard
-            label="Expenses today"
-            value={fmt(snap.totalExpenses)}
-            sub={snap.totalExpenses > 0 ? 'logged expenses' : 'no expenses yet'}
-          />
-
-          <StatCard
-            label="Cash flow"
-            value={fmt(snap.cashFlow)}
-            sub={snap.cashFlow >= 0 ? 'net positive' : 'net negative'}
-          />
-        </>
-      )}
+    <div className="rounded-lg border border-zinc-200 bg-white px-4 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+      <p className="pt-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Today</p>
+      <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+        <Row label="Bookings" value={snap.total} detail={bookingsDetail} />
+        {isAdmin && (
+          <>
+            <Row label="Revenue" value={fmt(snap.totalRevenue)} detail={revenueDetail} />
+            <Row
+              label="Expenses"
+              value={fmt(snap.totalExpenses)}
+              detail={snap.totalExpenses > 0 ? undefined : 'none yet'}
+            />
+            <Row
+              label="Cash flow"
+              value={fmt(snap.cashFlow)}
+              strong
+              tone={snap.cashFlow < 0 ? 'negative' : snap.cashFlow > 0 ? 'positive' : undefined}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }

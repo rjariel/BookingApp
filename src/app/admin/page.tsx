@@ -141,15 +141,20 @@ export default async function AdminDashboard({ searchParams }: Props) {
         </div>
       </div>
 
-      {/* Bookings for the selected date — top of the page */}
-      <Suspense fallback={<Skeleton className="h-48" />}>
-        <TodaysBookings date={selectedDate} />
-      </Suspense>
-
-      {/* Snapshot bar */}
-      <Suspense fallback={<Skeleton className="h-20" />}>
-        <SnapshotBar isAdmin={isAdmin} />
-      </Suspense>
+      {/* Bookings for the selected date, with the snapshot cards beside them on wide screens */}
+      <div className="grid gap-8 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
+          <Suspense fallback={<Skeleton className="h-48" />}>
+            <TodaysBookings date={selectedDate} />
+          </Suspense>
+        </div>
+        {/* lg:pt-8 lines the cards up with the bookings list, below its heading */}
+        <aside className="lg:pt-8">
+          <Suspense fallback={<Skeleton className="h-20" />}>
+            <SnapshotBar isAdmin={isAdmin} />
+          </Suspense>
+        </aside>
+      </div>
 
       {/* Two-column grid: advance bookings + stock */}
       <div className="grid gap-8 lg:grid-cols-2">

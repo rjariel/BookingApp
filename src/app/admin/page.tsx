@@ -102,6 +102,15 @@ export default async function AdminDashboard({ searchParams }: Props) {
               year: 'numeric',
             }).format(new Date())}
           </p>
+          <OnDutyToday
+            today={today}
+            allStaff={allStaff}
+            currentDuty={dutyRoster.map((d) => ({
+              userId: d.userId,
+              name: d.name ?? 'Unknown',
+            }))}
+            canEdit={canEditDuty}
+          />
         </div>
 
         <Suspense fallback={<Skeleton className="h-16 flex-1" />}>
@@ -135,21 +144,6 @@ export default async function AdminDashboard({ searchParams }: Props) {
       {/* Bookings for the selected date — top of the page */}
       <Suspense fallback={<Skeleton className="h-48" />}>
         <TodaysBookings date={selectedDate} />
-      </Suspense>
-
-      {/* On Duty */}
-      <Suspense fallback={<Skeleton className="h-40" />}>
-        <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-6 dark:border-zinc-700 dark:bg-zinc-900/30">
-          <OnDutyToday
-            today={today}
-            allStaff={allStaff}
-            currentDuty={dutyRoster.map((d) => ({
-              userId: d.userId,
-              name: d.name ?? 'Unknown',
-            }))}
-            canEdit={canEditDuty}
-          />
-        </section>
       </Suspense>
 
       {/* Snapshot bar */}

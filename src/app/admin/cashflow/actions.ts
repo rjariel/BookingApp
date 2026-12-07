@@ -1,13 +1,24 @@
 'use server';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { auth } from '@/auth';
 import { db } from '@/db';
-import { cashAdvances, cashIncome, cashReports, cashWithdrawals, storeSettings } from '@/db/schema';
+import {
+  bookings,
+  cashAdvances,
+  cashIncome,
+  cashReports,
+  cashWithdrawals,
+  clients,
+  packages,
+  storeSettings,
+} from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { loadDailyBookingPayments } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
+import { validDateParam } from '@/lib/timezone';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -116,6 +127,73 @@ export async function createWithdrawal(formData: FormData): Promise<ActionResult
 
   revalidatePath('/admin/cashflow');
   return { ok: true, data: { id: row.id } };
+}
+
+// ── Bookings to pick as the income source (staff + admin) ─────────────
+export type IncomeSourceOption = {
+  bookingId: string;
+  /** "Client - Package", the text saved into the income source. */
+  label: string;
+  /** Cash collected for this booking that day (0 if none or not yet). */
+  cash: number;
+};
+
+/**
+ * The bookings a day's cash income can come from: every session that day
+ * (not cancelled / no-show / rebooked) plus any booking paid that day, e.g. a
+ * deposit for a later session. Ones with cash that day first, then by name.
+ */
+export async function listIncomeSources(date: string): Promise<IncomeSourceOption[]> {
+  await requireModule('cashflow');
+  const day = validDateParam(date);
+  if (!day) return [];
+
+  const start = new Date(`${day}T00:00:00+08:00`);
+  const end = new Date(start.getTime() + 86_400_000);
+  const nextDay = new Date(`${day}T12:00:00+08:00`).getTime() + 86_400_000;
+  const nextDayStr = new Date(nextDay).toISOString().slice(0, 10);
+
+  const [sessions, paidByDay] = await Promise.all([
+    db
+      .select({ bookingId: bookings.id, client: clients.name, packageName: packages.name })
+      .from(bookings)
+      .leftJoin(clients, eq(bookings.clientId, clients.id))
+      .leftJoin(packages, eq(bookings.packageId, packages.id))
+      .where(
+        and(
+          gte(bookings.startsAt, start),
+          lt(bookings.startsAt, end),
+          inArray(bookings.status, ['pending', 'confirmed', 'completed']),
+        ),
+      ),
+    loadDailyBookingPayments(day, nextDayStr),
+  ]);
+
+  const byId = new Map<string, IncomeSourceOption>();
+  const labelFor = (client: string | null, pkg: string | null) =>
+    [client ?? 'Walk-in', pkg].filter(Boolean).join(' - ');
+  for (const b of sessions) {
+    byId.set(b.bookingId, {
+      bookingId: b.bookingId,
+      label: labelFor(b.client, b.packageName),
+      cash: 0,
+    });
+  }
+  for (const p of paidByDay.get(day) ?? []) {
+    const cash = p.byMode.find((m) => m.mode === 'Cash')?.amount ?? 0;
+    const existing = byId.get(p.bookingId);
+    if (existing) existing.cash = cash;
+    else
+      byId.set(p.bookingId, {
+        bookingId: p.bookingId,
+        label: labelFor(p.client, p.packageName),
+        cash,
+      });
+  }
+  // Bookings with cash that day first, since those are the ones to tick.
+  return [...byId.values()].sort(
+    (a, b) => Number(b.cash > 0) - Number(a.cash > 0) || a.label.localeCompare(b.label),
+  );
 }
 
 // ── Record cash income (staff + admin) ─────────────────────────────────

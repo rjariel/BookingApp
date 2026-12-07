@@ -20,6 +20,7 @@ import CashReportForm from './_components/CashReportForm';
 import IncomeForm from './_components/IncomeForm';
 import OpeningBalanceForm from './_components/OpeningBalanceForm';
 import WithdrawalForm from './_components/WithdrawalForm';
+import { listIncomeSources } from './actions';
 
 export const metadata = { title: 'Cash Flow' };
 
@@ -491,7 +492,7 @@ async function AdminView({ today }: { today: string; actorId: string }) {
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
             Record cash income
           </h2>
-          <IncomeForm defaultDate={today} />
+          <IncomeForm defaultDate={today} initialSources={await listIncomeSources(today)} />
         </section>
         <section>
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
@@ -792,7 +793,7 @@ async function StaffView({
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
             Record cash income
           </h2>
-          <IncomeForm defaultDate={today} />
+          <IncomeForm defaultDate={today} initialSources={await listIncomeSources(today)} />
         </section>
 
         <section className="rounded-lg border border-zinc-200 bg-rose-50/60 p-5 dark:border-zinc-800 dark:bg-rose-950/10">

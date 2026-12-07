@@ -1,4 +1,4 @@
-import { asc, eq, isNull } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -11,7 +11,6 @@ import {
   bookings,
   clients,
   inventoryItems,
-  packageAddons,
   packages,
   paymentModes,
 } from '@/db/schema';
@@ -19,16 +18,15 @@ import { loadBookingPayments } from '@/lib/booking-payments';
 import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
 import { overpaidAmount } from '@/lib/pricing';
-import { fmtPhDateTime, phDateStr } from '@/lib/timezone';
-import AddonsEditForm from '../_components/AddonsEditForm';
-import AdvanceBookingPill from '../_components/AdvanceBookingPill';
+import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
+import AddonsPanel from '../_components/AddonsPanel';
 import DeleteBookingButton from '../_components/DeleteBookingButton';
 import NotesForm from '../_components/NotesForm';
 import PackageEditor from '../_components/PackageEditor';
 import RecordPaymentForm from '../_components/RecordPaymentForm';
 import StatusBadge from '../_components/StatusBadge';
 import StatusTransitionButton from '../_components/StatusTransitionButton';
-import { updateBookingAddonsPayment, updateBookingPayment } from '../actions';
+import { saveBookingAddons, updateBookingPayment } from '../actions';
 
 const addonsPaymentModes = alias(paymentModes, 'addons_payment_modes');
 
@@ -106,7 +104,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
 
   const payments = await loadBookingPayments(id);
 
-  const [addonRows, _itemRows, customAddonsForPackage, linkedGlobalAddons] = await Promise.all([
+  const [addonRows, _itemRows, allAddons] = await Promise.all([
     // Fetch booking add-ons
     db
       .select({
@@ -129,28 +127,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .from(bookingItems)
       .leftJoin(inventoryItems, eq(bookingItems.itemId, inventoryItems.id))
       .where(eq(bookingItems.bookingId, id)),
-    // Fetch custom add-ons for this package
+    // Every active add-on the studio offers (the add-ons picker isn't package-scoped)
     db
-      .select()
+      .select({ id: addons.id, name: addons.name, price: addons.price })
       .from(addons)
-      .where(eq(addons.packageId, booking.packageId as string) && eq(addons.active, true)),
-    // Fetch global add-ons linked to this package
-    db
-      .select({ addon: addons })
-      .from(addons)
-      .innerJoin(packageAddons, eq(packageAddons.addonId, addons.id))
-      .where(
-        eq(packageAddons.packageId, booking.packageId as string) &&
-          eq(addons.active, true) &&
-          isNull(addons.packageId),
-      ),
+      .where(eq(addons.active, true))
+      .orderBy(asc(addons.name)),
   ]);
-
-  // Combine custom and linked global add-ons
-  const availableAddons = [
-    ...customAddonsForPackage,
-    ...linkedGlobalAddons.map((row) => row.addon),
-  ];
 
   // Fetch all active packages for the package editor
   const allActivePackages = await db
@@ -171,11 +154,18 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   // shown as separate cards so a shop-counter add-ons payment doesn't get
   // muddled with the deposit.
   const packageTotal = parseFloat(booking.package?.price ?? '0');
-  const addonsTotal = addonRows.reduce((sum, r) => sum + parseFloat(r.unitPrice) * r.qty, 0);
   const addonsAmountPaidNum = parseFloat(booking.addonsAmountPaid);
   const packageAmountPaid = parseFloat(booking.amountPaid) - addonsAmountPaidNum;
   const packageBalance = packageTotal - packageAmountPaid;
+  const addonsTotal = addonRows.reduce((sum, r) => sum + parseFloat(r.unitPrice) * r.qty, 0);
   const addonsBalance = addonsTotal - addonsAmountPaidNum;
+
+  // Advance booking: first paid (or, if nothing is paid yet, booked) on an
+  // earlier day than the shoot. Unlike isAdvanceBooking(), this doesn't
+  // depend on today, so it still shows after the shoot.
+  const firstPaidAt = payments.find((p) => p.amount > 0)?.paidAt ?? null;
+  const advanceFrom = firstPaidAt ?? booking.createdAt;
+  const isAdvance = phDateStr(advanceFrom) < phDateStr(booking.startsAt);
 
   return (
     <div className="px-4 pb-8">
@@ -190,7 +180,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
 
       {/* Lineage — small print, scrolls away normally */}
       <div className="mt-2 mb-4">
-        <AdvanceBookingPill startsAt={booking.startsAt} />
         {rebookedFrom && (
           <p className="mt-2 text-xs text-zinc-500">
             Rebooked from{' '}
@@ -215,10 +204,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         )}
       </div>
 
-      {/* Sticky action + identity bar — lean by design: buttons on top (in their
-          own bento tile), then status + name with the total/balance pill beside it. */}
+      {/* Sticky action bar. Status, client and total/balance live in Booking details. */}
       <div className="sticky top-12 z-30 -mx-4 border-b border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        {/* Row 1: actions — bento tile for visual separation */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-2 dark:border-zinc-800 dark:bg-zinc-900/40">
           <div className="flex flex-wrap items-center gap-2">
             <StatusTransitionButton
@@ -239,91 +226,90 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             <DeleteBookingButton bookingId={id} clientName={booking.client?.name ?? ''} />
           )}
         </div>
-
-        {/* Row 2: status + name + total/balance pills, all together */}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <StatusBadge status={booking.status} />
-          <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            {booking.client?.name ?? '—'}
-          </h1>
-          <span className="ml-auto flex flex-wrap items-center gap-1.5">
-            <span className="whitespace-nowrap rounded-full bg-zinc-900 px-3 py-1 text-sm font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
-              <span className="mr-1 text-[10px] font-medium tracking-wide text-zinc-300 uppercase dark:text-zinc-600">
-                Total
-              </span>
-              {fmtMoney(booking.amountTotal)}
-            </span>
-            {balanceDue > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-orange-600 px-3 py-1 text-sm font-bold text-white dark:bg-orange-500">
-                <span className="mr-1 text-[10px] font-medium tracking-wide text-orange-100 uppercase">
-                  Balance
-                </span>
-                {fmtMoney(String(balanceDue))}
-              </span>
-            )}
-            {overpaid > 0 && (
-              <span
-                title="More was collected than the booking total. See the notes for why."
-                className="whitespace-nowrap rounded-full bg-amber-500 px-3 py-1 text-sm font-bold text-white dark:bg-amber-500"
-              >
-                <span className="mr-1 text-[10px] font-medium tracking-wide text-amber-100 uppercase">
-                  Overpaid
-                </span>
-                {fmtMoney(String(overpaid))}
-              </span>
-            )}
-          </span>
-        </div>
       </div>
-
-      {/* Details — bento grid, normal flow right below the sticky bar. */}
-      <div className="mt-4 mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 sm:col-span-1 lg:col-span-2 dark:border-zinc-800 dark:bg-zinc-900/40">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-zinc-500">Package</p>
-            {canEditItems && (
-              <PackageEditor
-                bookingId={id}
-                currentPackageId={booking.packageId}
-                packages={allActivePackages}
-              />
-            )}
-          </div>
-          <p className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            {booking.package?.name ?? '—'}
-          </p>
-        </div>
-        <BentoStat label="Starts" value={fmt.format(booking.startsAt)} />
-        <BentoStat label="Ends" value={fmt.format(booking.endsAt)} />
-        <BentoStat label="Duration" value={`${booking.package?.durationMin ?? 0} min`} />
-        <BentoStat label="Created" value={fmt.format(booking.createdAt)} />
-      </div>
-
-      {/* Add-ons */}
-      <section className="mt-8 mb-8">
-        <AddonsEditForm
-          bookingId={id}
-          currentAddons={addonRows}
-          availableAddons={availableAddons}
-          packagePrice={booking.package?.price ?? '0'}
-          currentTotal={booking.amountTotal}
-          canEdit={canEditItems}
-        />
-      </section>
 
       {/* Package + add-ons payment — bento tiles, side by side, tinted to tell the
           two money buckets apart at a glance. */}
-      <div className="mb-8 grid gap-4 md:grid-cols-2">
+      <div className="mt-8 mb-8 grid gap-4 md:grid-cols-2">
         {/* Package / deposit payment */}
         <section
           id="package-payment"
-          className={`scroll-mt-[11rem] rounded-xl border border-violet-200/60 bg-violet-50/50 p-4 dark:border-violet-900/40 dark:bg-violet-950/10 ${
-            addonsTotal > 0 ? '' : 'md:col-span-2'
-          }`}
+          className="scroll-mt-[11rem] rounded-xl border border-violet-200/60 bg-violet-50/50 p-4 dark:border-violet-900/40 dark:bg-violet-950/10"
         >
-          <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Package payment
+          <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Booking details
           </h2>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <StatusBadge status={booking.status} />
+            <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              {booking.client?.name ?? '—'}
+            </h1>
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              <span className="whitespace-nowrap rounded-full bg-zinc-900 px-3 py-1 text-sm font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                <span className="mr-1 text-[10px] font-medium tracking-wide text-zinc-300 uppercase dark:text-zinc-600">
+                  Total
+                </span>
+                {fmtMoney(booking.amountTotal)}
+              </span>
+              {balanceDue > 0 && (
+                <span className="whitespace-nowrap rounded-full bg-orange-600 px-3 py-1 text-sm font-bold text-white dark:bg-orange-500">
+                  <span className="mr-1 text-[10px] font-medium tracking-wide text-orange-100 uppercase">
+                    Balance
+                  </span>
+                  {fmtMoney(String(balanceDue))}
+                </span>
+              )}
+              {overpaid > 0 && (
+                <span
+                  title="More was collected than the booking total. See the notes for why."
+                  className="whitespace-nowrap rounded-full bg-amber-500 px-3 py-1 text-sm font-bold text-white dark:bg-amber-500"
+                >
+                  <span className="mr-1 text-[10px] font-medium tracking-wide text-amber-100 uppercase">
+                    Overpaid
+                  </span>
+                  {fmtMoney(String(overpaid))}
+                </span>
+              )}
+            </span>
+          </div>
+          {isAdvance && (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full bg-violet-600 px-2.5 py-0.5 font-semibold text-white dark:bg-violet-500">
+                ADV Booking
+              </span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:ring-emerald-800">
+                {firstPaidAt ? 'Paid' : 'Booked'} {fmtShortDay.format(advanceFrom)}
+                {!firstPaidAt && ' · not paid yet'}
+              </span>
+              <span className="rounded-full bg-violet-50 px-2.5 py-0.5 font-medium text-violet-700 ring-1 ring-inset ring-violet-200 dark:bg-violet-950/30 dark:text-violet-300 dark:ring-violet-800">
+                Shoot {fmtShortDay.format(booking.startsAt)}
+              </span>
+            </div>
+          )}
+          <PackageEditor
+            bookingId={id}
+            currentPackageId={booking.packageId}
+            packageName={booking.package?.name ?? '—'}
+            canEdit={canEditItems}
+            packages={allActivePackages}
+          />
+          <dl className="mt-2 mb-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+            <Detail icon="calendar" label="Booking date">
+              {fmtPhDate.format(booking.startsAt)}
+            </Detail>
+            <Detail icon="duration" label={`${booking.package?.name ?? 'Package'} duration`}>
+              {booking.package?.durationMin ?? 0} min
+            </Detail>
+            <Detail icon="start" label="Shoot starts">
+              {fmtPhTime.format(booking.startsAt)}
+            </Detail>
+            <Detail icon="end" label="Shoot ends">
+              {fmtPhTime.format(booking.endsAt)}
+            </Detail>
+            <Detail icon="created" label="Created" muted>
+              {fmt.format(booking.createdAt)}
+            </Detail>
+          </dl>
           <div className="mb-3 divide-y divide-violet-100 rounded-md border border-violet-200/60 bg-white text-sm dark:divide-violet-900/40 dark:border-violet-900/40 dark:bg-zinc-950">
             <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-zinc-500">Package price</span>
@@ -332,7 +318,14 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               </span>
             </div>
             <div className="flex items-center justify-between px-4 py-2.5">
-              <span className="text-zinc-500">Package balance</span>
+              <span className="text-zinc-500">
+                Package balance
+                {booking.paymentMode?.name && (
+                  <span className="ml-1.5 text-xs text-zinc-400">
+                    paid by {booking.paymentMode.name}
+                  </span>
+                )}
+              </span>
               <span
                 className={`font-semibold ${
                   packageBalance > 0
@@ -350,9 +343,27 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               </span>
             </div>
             <div className="flex items-center justify-between px-4 py-2.5">
-              <span className="text-zinc-500">Payment method</span>
-              <span className="text-zinc-800 dark:text-zinc-200">
-                {booking.paymentMode?.name ?? <span className="text-zinc-400">—</span>}
+              <span className="text-zinc-500">
+                Add-ons total
+                {addonsTotal > 0 && (
+                  <a
+                    href="#addons-payment"
+                    className={`ml-1.5 text-xs ${
+                      addonsBalance >= 0.01
+                        ? 'text-orange-600 dark:text-orange-400'
+                        : 'text-zinc-400'
+                    }`}
+                  >
+                    {addonsBalance >= 0.01
+                      ? `${fmtMoney(String(addonsBalance))} balance`
+                      : addonsBalance <= -0.01
+                        ? `overpaid ${fmtMoney(String(-addonsBalance))}`
+                        : 'paid'}
+                  </a>
+                )}
+              </span>
+              <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                {addonsTotal > 0 ? fmtMoney(String(addonsTotal)) : '—'}
               </span>
             </div>
           </div>
@@ -376,67 +387,31 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           />
         </section>
 
-        {/* Add-ons payment — separate bucket, own payment method (e.g. cash at the shop) */}
-        {addonsTotal > 0 && (
-          <section
-            id="addons-payment"
-            className="scroll-mt-[11rem] rounded-xl border border-blue-200/60 bg-blue-50/50 p-4 dark:border-blue-900/40 dark:bg-blue-950/10"
-          >
-            <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Add-ons payment
-            </h2>
-            <div className="mb-3 divide-y divide-blue-100 rounded-md border border-blue-200/60 bg-white text-sm dark:divide-blue-900/40 dark:border-blue-900/40 dark:bg-zinc-950">
-              <div className="flex items-center justify-between px-4 py-2.5">
-                <span className="text-zinc-500">Add-ons total</span>
-                <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                  {fmtMoney(String(addonsTotal))}
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-4 py-2.5">
-                <span className="text-zinc-500">Add-ons balance</span>
-                <span
-                  className={`font-semibold ${
-                    addonsBalance > 0
-                      ? 'text-orange-600 dark:text-orange-400'
-                      : addonsBalance <= -0.01
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {addonsBalance > 0
-                    ? fmtMoney(String(addonsBalance))
-                    : addonsBalance <= -0.01
-                      ? `Overpaid ${fmtMoney(String(-addonsBalance))} · ${fmtMoney(String(addonsAmountPaidNum))} paid`
-                      : 'Fully paid'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-4 py-2.5">
-                <span className="text-zinc-500">Payment method</span>
-                <span className="text-zinc-800 dark:text-zinc-200">
-                  {booking.addonsPaymentMode?.name ?? <span className="text-zinc-400">—</span>}
-                </span>
-              </div>
-            </div>
-            <RecordPaymentForm
-              bookingId={id}
-              title="Record add-ons payment"
-              triggerLabel="Record add-ons payment"
-              amountFieldName="addonsAmountPaid"
-              modeFieldName="addonsPaymentModeId"
-              amountHelpText="New cumulative add-ons amount paid (₱) — separate from the deposit"
-              amountTotal={String(addonsTotal)}
-              amountPaid={String(addonsAmountPaidNum)}
-              confirmOverpayment
-              paymentModeId={booking.addonsPaymentMode?.id ?? null}
-              paymentModes={allPaymentModes}
-              sessionDate={phDateStr(booking.startsAt)}
-              action={async (formData: FormData) => {
-                'use server';
-                return updateBookingAddonsPayment(id, formData);
-              }}
-            />
-          </section>
-        )}
+        {/* Add-ons: pick the add-ons and record their payment in one form */}
+        <section
+          id="addons-payment"
+          className="scroll-mt-[11rem] rounded-xl border border-blue-200/60 bg-blue-50/50 p-4 dark:border-blue-900/40 dark:bg-blue-950/10"
+        >
+          <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Add-ons</h2>
+          <AddonsPanel
+            currentAddons={addonRows.map((r) => ({
+              addonId: r.addonId,
+              name: r.addon?.name ?? 'Removed add-on',
+              qty: r.qty,
+              unitPrice: r.unitPrice,
+            }))}
+            allAddons={allAddons}
+            addonsPaid={addonsAmountPaidNum}
+            paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
+            paymentModes={allPaymentModes}
+            sessionDate={phDateStr(booking.startsAt)}
+            canEditItems={canEditItems}
+            action={async (formData: FormData) => {
+              'use server';
+              return saveBookingAddons(id, formData);
+            }}
+          />
+        </section>
       </div>
 
       {/* Payment history — every payment and correction, dated when collected */}
@@ -502,11 +477,60 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   );
 }
 
-function BentoStat({ label, value }: { label: string; value: string }) {
+/** "Thu, Dec 3" in PH time, for the advance-booking pills. */
+const fmtShortDay = new Intl.DateTimeFormat('en-PH', {
+  timeZone: PH_TIMEZONE,
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+});
+
+const DETAIL_ICONS = {
+  calendar:
+    'M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A.75.75 0 0 1 5.75 2Zm-1 5.5c-.69 0-1.25.56-1.25 1.25v6.5c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25v-6.5c0-.69-.56-1.25-1.25-1.25H4.75Z',
+  duration:
+    'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-13a.75.75 0 0 0-1.5 0v5c0 .2.08.39.22.53l3 3a.75.75 0 1 0 1.06-1.06l-2.78-2.78V5Z',
+  start:
+    'M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm6.39-2.908a.75.75 0 0 1 .766.027l3.5 2.25a.75.75 0 0 1 0 1.262l-3.5 2.25A.75.75 0 0 1 8 12.25v-4.5a.75.75 0 0 1 .39-.658Z',
+  end: 'M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm5-2.25A.75.75 0 0 1 7.75 7h4.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75v-4.5Z',
+  created:
+    'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-11.25a.75.75 0 0 0-1.5 0v2.5h-2.5a.75.75 0 0 0 0 1.5h2.5v2.5a.75.75 0 0 0 1.5 0v-2.5h2.5a.75.75 0 0 0 0-1.5h-2.5v-2.5Z',
+} as const;
+
+/** One item in Booking details: icon, small label, value. */
+function Detail({
+  icon,
+  label,
+  muted,
+  children,
+}: {
+  icon: keyof typeof DETAIL_ICONS;
+  label: string;
+  muted?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{value}</p>
+    <div className="flex items-start gap-2">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        className={`mt-0.5 size-4 shrink-0 ${muted ? 'text-zinc-400' : 'text-violet-500 dark:text-violet-400'}`}
+      >
+        <path fillRule="evenodd" clipRule="evenodd" d={DETAIL_ICONS[icon]} />
+      </svg>
+      <div className="min-w-0">
+        <dt className="text-xs text-zinc-500">{label}</dt>
+        <dd
+          className={
+            muted
+              ? 'text-zinc-600 dark:text-zinc-400'
+              : 'font-medium text-zinc-800 dark:text-zinc-200'
+          }
+        >
+          {children}
+        </dd>
+      </div>
     </div>
   );
 }

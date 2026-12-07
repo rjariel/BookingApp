@@ -23,10 +23,10 @@ import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import {
-  addonsPaidAfterEdit,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
+  paymentStatusFor,
   rebookingDeposit,
 } from '@/lib/pricing';
 import { phMonthBounds } from '@/lib/timezone';
@@ -658,32 +658,51 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
   return { ok: true, data: undefined };
 }
 
-// ── updateBookingAddonsPayment (add-ons portion, separate bucket) ───────
+// ── saveBookingAddons (add-on lines + add-ons payment, one form) ────────
 
-const updateAddonsPaymentSchema = z.object({
+const saveAddonsSchema = z.object({
+  addonsJson: z.string().default('[]'),
   addonsAmountPaid: z.coerce.number().min(0),
   addonsPaymentModeId: z.string().uuid().optional().or(z.literal('')),
   paidOn: z.string().optional(),
+  addonsNote: z.string().trim().max(500, 'Note is too long (500 characters max).').optional(),
 });
 
-export async function updateBookingAddonsPayment(
-  id: string,
-  formData: FormData,
-): Promise<ActionResult> {
+/**
+ * Saves the booking's add-ons and the add-ons payment together. Any active
+ * add-on can be picked (not only the package's). Lines already on the booking
+ * keep the price they were sold at; new lines take today's price. Changing the
+ * lines follows `canEditBookingItems`; recording a payment doesn't. The amount
+ * is the cumulative add-ons amount paid; more than the add-ons total needs a
+ * confirmed reason (same as the package payment). An optional note is appended
+ * to the booking's notes.
+ */
+export async function saveBookingAddons(id: string, formData: FormData): Promise<ActionResult> {
   await requireModule('bookings');
   const actorId = await getActorId();
 
-  const raw = updateAddonsPaymentSchema.safeParse({
+  const raw = saveAddonsSchema.safeParse({
+    addonsJson: formData.get('addonsJson') || '[]',
     addonsAmountPaid: formData.get('addonsAmountPaid'),
     addonsPaymentModeId: formData.get('addonsPaymentModeId') || undefined,
     paidOn: formData.get('paidOn') || undefined,
+    addonsNote: formData.get('addonsNote') || undefined,
   });
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
 
+  let lines: z.infer<typeof addonLineSchema>[] = [];
+  try {
+    lines = z.array(addonLineSchema).parse(JSON.parse(raw.data.addonsJson));
+  } catch {
+    return { ok: false, error: 'Invalid add-ons data.' };
+  }
+  const newQty = new Map<string, number>();
+  for (const l of lines) newQty.set(l.addonId, (newQty.get(l.addonId) ?? 0) + l.qty);
+
   const [booking] = await db
     .select({
-      id: bookings.id,
-      amountTotal: bookings.amountTotal,
+      packageId: bookings.packageId,
+      status: bookings.status,
       amountPaid: bookings.amountPaid,
       addonsAmountPaid: bookings.addonsAmountPaid,
       addonsPaymentModeId: bookings.addonsPaymentModeId,
@@ -695,59 +714,96 @@ export async function updateBookingAddonsPayment(
     .limit(1);
   if (!booking) return { ok: false, error: 'Booking not found.' };
 
+  const current = await db
+    .select({
+      addonId: bookingAddons.addonId,
+      qty: bookingAddons.qty,
+      unitPrice: bookingAddons.unitPrice,
+    })
+    .from(bookingAddons)
+    .where(eq(bookingAddons.bookingId, id));
+  const currentById = new Map(current.map((r) => [r.addonId, r]));
+  const linesChanged =
+    current.length !== newQty.size || current.some((r) => newQty.get(r.addonId) !== r.qty);
+
+  if (linesChanged) {
+    const session = await auth();
+    if (!canEditBookingItems(booking.status, session?.user?.role)) {
+      return { ok: false, error: LOCKED_ITEMS_ERROR };
+    }
+  }
+
+  // Price each line: existing lines keep their sold price; new ones must be active.
+  const newIds = [...newQty.keys()].filter((addonId) => !currentById.has(addonId));
+  const priceRows =
+    newIds.length === 0
+      ? []
+      : await db
+          .select({ id: addons.id, price: addons.price })
+          .from(addons)
+          .where(and(inArray(addons.id, newIds), eq(addons.active, true)));
+  const newPrices = new Map(priceRows.map((r) => [r.id, r.price]));
+  const missing = newIds.find((addonId) => !newPrices.has(addonId));
+  if (missing) return { ok: false, error: 'An add-on was not found or is no longer offered.' };
+
+  const priced = [...newQty].map(([addonId, qty]) => ({
+    addonId,
+    qty,
+    unitPrice: currentById.get(addonId)?.unitPrice ?? newPrices.get(addonId) ?? '0',
+  }));
+  const addonsTotal = priced.reduce((sum, l) => sum + parseFloat(l.unitPrice) * l.qty, 0);
+
+  const [pkg] = await db
+    .select({ price: packages.price })
+    .from(packages)
+    .where(eq(packages.id, booking.packageId))
+    .limit(1);
+  if (!pkg) return { ok: false, error: 'Package not found.' };
+  const amountTotal = calcBookingTotal(
+    parseFloat(pkg.price),
+    priced.map((l) => ({ unitPrice: parseFloat(l.unitPrice), qty: l.qty })),
+  );
+
+  // Payment
+  const newAddonsPaid = raw.data.addonsAmountPaid;
+  const modeId = raw.data.addonsPaymentModeId || null;
+  if (modeId && newAddonsPaid <= 0) {
+    return { ok: false, error: 'Enter the amount collected before selecting a payment method.' };
+  }
+  if (newAddonsPaid > 0 && !modeId) {
+    return { ok: false, error: 'Select how the add-ons payment was made.' };
+  }
+  const overpayment = checkOverpayment(addonsTotal, newAddonsPaid, formData);
+  if (!overpayment.ok) return { ok: false, error: overpayment.error };
+
   const paid = resolvePaidAt(raw.data.paidOn, booking.startsAt);
   if (!paid.ok) return { ok: false, error: paid.error };
 
-  const [addonRows] = await Promise.all([
-    db
-      .select({ unitPrice: bookingAddons.unitPrice, qty: bookingAddons.qty })
-      .from(bookingAddons)
-      .where(eq(bookingAddons.bookingId, id)),
-  ]);
-  const addonsTotal = addonRows.reduce((sum, r) => sum + parseFloat(r.unitPrice) * r.qty, 0);
+  const currentAddonsPaid = parseFloat(booking.addonsAmountPaid);
+  const newAmountPaid = parseFloat(booking.amountPaid) + (newAddonsPaid - currentAddonsPaid);
+  const paymentStatus = paymentStatusFor(amountTotal, newAmountPaid);
+  const newModeId = newAddonsPaid > 0 ? modeId : null;
 
-  // More than the add-ons cost is allowed once confirmed with a reason, same
-  // as the package payment (the form shows OverpaymentConfirm).
-  const overpayment = checkOverpayment(addonsTotal, raw.data.addonsAmountPaid, formData);
-  if (!overpayment.ok) return { ok: false, error: overpayment.error };
-
-  // Guard against the confusing half-saved state where a payment method gets
-  // recorded but the amount field was left at 0 — the "Payment method" label
-  // would then show e.g. "Cash" while the add-ons balance still reads as
-  // fully unpaid.
-  if (raw.data.addonsPaymentModeId && raw.data.addonsAmountPaid <= 0) {
-    return {
-      ok: false,
-      error: 'Enter the amount collected before selecting a payment method.',
-    };
-  }
-  // Every payment needs a method, so cash vs. GCash etc. is always known.
-  if (raw.data.addonsAmountPaid > 0 && !raw.data.addonsPaymentModeId) {
-    return { ok: false, error: 'Select how the add-ons payment was made.' };
-  }
-
-  const total = parseFloat(booking.amountTotal);
-  const currentAmountPaid = parseFloat(booking.amountPaid);
-  const currentAddonsAmountPaid = parseFloat(booking.addonsAmountPaid);
-  const newAddonsAmountPaid = raw.data.addonsAmountPaid;
-  const newAmountPaid = currentAmountPaid + (newAddonsAmountPaid - currentAddonsAmountPaid);
-  const paymentStatus = newAmountPaid <= 0 ? 'unpaid' : newAmountPaid >= total ? 'paid' : 'partial';
-
-  const newAddonsModeId = newAddonsAmountPaid > 0 ? raw.data.addonsPaymentModeId || null : null;
+  let notes = appendNoteLine(booking.notes, overpayment.noteLine);
+  if (raw.data.addonsNote) notes = appendNoteLine(notes, `Add-ons: ${raw.data.addonsNote}`);
 
   await db.transaction(async (tx) => {
+    if (linesChanged) {
+      await tx.delete(bookingAddons).where(eq(bookingAddons.bookingId, id));
+      if (priced.length > 0) {
+        await tx.insert(bookingAddons).values(priced.map((l) => ({ bookingId: id, ...l })));
+      }
+    }
+
     await tx
       .update(bookings)
       .set({
-        addonsAmountPaid: String(newAddonsAmountPaid),
-        // Defense in depth: never persist a payment method against a zero
-        // add-ons payment, even if the guard above is ever bypassed.
-        addonsPaymentModeId: newAddonsModeId,
+        amountTotal: String(amountTotal),
+        addonsAmountPaid: String(newAddonsPaid),
+        addonsPaymentModeId: newModeId,
         amountPaid: String(newAmountPaid),
         paymentStatus,
-        ...(overpayment.noteLine && {
-          notes: appendNoteLine(booking.notes, overpayment.noteLine),
-        }),
+        notes,
       })
       .where(eq(bookings.id, id));
 
@@ -755,10 +811,10 @@ export async function updateBookingAddonsPayment(
     await recordBucketChange(tx, {
       bookingId: id,
       bucket: 'addons',
-      oldAmount: currentAddonsAmountPaid,
-      newAmount: newAddonsAmountPaid,
+      oldAmount: currentAddonsPaid,
+      newAmount: newAddonsPaid,
       oldModeId: booking.addonsPaymentModeId,
-      newModeId: newAddonsModeId,
+      newModeId,
       recordedBy: actorId,
       paidAt: paid.paidAt,
     });
@@ -766,178 +822,23 @@ export async function updateBookingAddonsPayment(
 
   await logActivity({
     actorId,
-    action: 'update_addons_payment',
+    action: 'update_addons',
     entityType: 'booking',
     entityId: id,
     summary: {
-      addonsAmountPaid: newAddonsAmountPaid,
+      ...(linesChanged && { addons: priced.map((l) => ({ addonId: l.addonId, qty: l.qty })) }),
+      addonsTotal,
+      addonsAmountPaid: newAddonsPaid,
       paymentStatus,
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+      ...(raw.data.addonsNote && { note: raw.data.addonsNote }),
     },
   });
 
   revalidatePath(`/admin/bookings/${id}`);
   revalidatePath('/admin');
   return { ok: true, data: undefined };
-}
-
-// ── updateBookingAddons ───────────────────────────────────────────────
-
-const updateAddonsSchema = z.object({
-  addonsJson: z.string().default('[]'),
-});
-
-export async function updateBookingAddons(id: string, formData: FormData): Promise<ActionResult> {
-  await requireModule('bookings');
-  const actorId = await getActorId();
-
-  const raw = updateAddonsSchema.safeParse({
-    addonsJson: formData.get('addonsJson') || '[]',
-  });
-  if (!raw.success) return { ok: false, error: 'Invalid input.' };
-
-  let addonLines: z.infer<typeof addonLineSchema>[] = [];
-  try {
-    addonLines = z.array(addonLineSchema).parse(JSON.parse(raw.data.addonsJson));
-  } catch {
-    return { ok: false, error: 'Invalid add-ons data.' };
-  }
-
-  const [booking] = await db
-    .select({
-      id: bookings.id,
-      amountTotal: bookings.amountTotal,
-      packageId: bookings.packageId,
-      status: bookings.status,
-    })
-    .from(bookings)
-    .where(eq(bookings.id, id))
-    .limit(1);
-  if (!booking) return { ok: false, error: 'Booking not found.' };
-  const session = await auth();
-  if (!canEditBookingItems(booking.status, session?.user?.role)) {
-    return { ok: false, error: LOCKED_ITEMS_ERROR };
-  }
-
-  try {
-    await db.transaction(async (tx) => {
-      // Load package price
-      const [pkg] = await tx
-        .select({ price: packages.price })
-        .from(packages)
-        .where(eq(packages.id, booking.packageId))
-        .limit(1);
-      if (!pkg) throw new Error('Package not found.');
-
-      // Snapshot current addon prices
-      const addonPrices: Record<string, string> = {};
-      if (addonLines.length > 0) {
-        const rows = await tx
-          .select({ id: addons.id, price: addons.price })
-          .from(addons)
-          .where(eq(addons.active, true));
-        for (const row of rows) addonPrices[row.id] = row.price;
-      }
-
-      // Validate addon IDs
-      for (const line of addonLines) {
-        if (!addonPrices[line.addonId]) {
-          throw new Error(`Add-on not found or inactive: ${line.addonId}`);
-        }
-      }
-
-      // Compute new total
-      const packagePrice = parseFloat(pkg.price);
-      const addonCalcLines = addonLines.map((l) => ({
-        unitPrice: parseFloat(addonPrices[l.addonId] ?? '0'),
-        qty: l.qty,
-      }));
-      const addonsTotal = addonCalcLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
-      const amountTotal = calcBookingTotal(packagePrice, addonCalcLines);
-
-      // Old add-ons total, so a confirmed overpayment survives the edit.
-      const oldAddonRows = await tx
-        .select({ unitPrice: bookingAddons.unitPrice, qty: bookingAddons.qty })
-        .from(bookingAddons)
-        .where(eq(bookingAddons.bookingId, id));
-      const oldAddonsTotal = oldAddonRows.reduce(
-        (sum, r) => sum + parseFloat(r.unitPrice) * r.qty,
-        0,
-      );
-
-      // Delete old booking_addons
-      await tx.delete(bookingAddons).where(eq(bookingAddons.bookingId, id));
-
-      // Insert new booking_addons
-      if (addonLines.length > 0) {
-        await tx.insert(bookingAddons).values(
-          addonLines.map((l) => ({
-            bookingId: id,
-            addonId: l.addonId,
-            qty: l.qty,
-            unitPrice: addonPrices[l.addonId] ?? '0',
-          })),
-        );
-      }
-
-      // Update booking total. If add-ons were removed, take off what was paid
-      // for them and pull the combined amountPaid back in step, but keep any
-      // confirmed overpayment (see addonsPaidAfterEdit).
-      const [currentBooking] = await tx
-        .select({ amountPaid: bookings.amountPaid, addonsAmountPaid: bookings.addonsAmountPaid })
-        .from(bookings)
-        .where(eq(bookings.id, id))
-        .limit(1);
-
-      const currentAmountPaid = parseFloat(currentBooking?.amountPaid ?? '0');
-      const currentAddonsAmountPaid = parseFloat(currentBooking?.addonsAmountPaid ?? '0');
-      const newAddonsAmountPaid = addonsPaidAfterEdit(
-        currentAddonsAmountPaid,
-        oldAddonsTotal,
-        addonsTotal,
-      );
-      const newAmountPaid = currentAmountPaid + (newAddonsAmountPaid - currentAddonsAmountPaid);
-
-      const newPaymentStatus =
-        newAmountPaid <= 0 ? 'unpaid' : newAmountPaid >= amountTotal ? 'paid' : 'partial';
-
-      await tx
-        .update(bookings)
-        .set({
-          amountTotal: String(amountTotal),
-          amountPaid: String(newAmountPaid),
-          addonsAmountPaid: String(newAddonsAmountPaid),
-          paymentStatus: newPaymentStatus as 'unpaid' | 'partial' | 'paid',
-        })
-        .where(eq(bookings.id, id));
-
-      // Ledger: if removing add-ons clamped what was paid for them, record
-      // the reduction as a correction today.
-      await recordBucketChange(tx, {
-        bookingId: id,
-        bucket: 'addons',
-        oldAmount: currentAddonsAmountPaid,
-        newAmount: newAddonsAmountPaid,
-        oldModeId: null,
-        newModeId: null,
-        recordedBy: actorId,
-      });
-    });
-
-    await logActivity({
-      actorId,
-      action: 'update_addons',
-      entityType: 'booking',
-      entityId: id,
-      summary: { addonCount: addonLines.length },
-    });
-
-    revalidatePath(`/admin/bookings/${id}`);
-    return { ok: true, data: undefined };
-  } catch (err) {
-    return { ok: false, error: getErrorMessage(err, 'Failed to update add-ons.') };
-  }
 }
 
 // ── updateBookingPackage ───────────────────────────────────────────────

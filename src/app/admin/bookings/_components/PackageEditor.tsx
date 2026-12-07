@@ -8,10 +8,19 @@ type Package = { id: string; name: string; price: string };
 type Props = {
   bookingId: string;
   currentPackageId: string;
+  /** Shown as the heading, with a pencil to change it when `canEdit`. */
+  packageName: string;
+  canEdit: boolean;
   packages: Package[];
 };
 
-export default function PackageEditor({ bookingId, currentPackageId, packages }: Props) {
+export default function PackageEditor({
+  bookingId,
+  currentPackageId,
+  packageName,
+  canEdit,
+  packages,
+}: Props) {
   const [isEditing, setIsEditing] = useState(false);
   const [selectedPackageId, setSelectedPackageId] = useState(currentPackageId);
 
@@ -34,18 +43,27 @@ export default function PackageEditor({ bookingId, currentPackageId, packages }:
 
   if (!isEditing) {
     return (
-      <button
-        type="button"
-        onClick={() => setIsEditing(true)}
-        className="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-      >
-        Edit
-      </button>
+      <p className="flex items-center gap-2 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        {packageName}
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            aria-label="Change package"
+            title="Change package"
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-blue-600 dark:hover:bg-zinc-800 dark:hover:text-blue-400"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="size-4">
+              <path d="M13.586 3.586a2 2 0 1 1 2.828 2.828l-.793.793-2.828-2.828.793-.793ZM11.379 5.793 3 14.172V17h2.828l8.38-8.379-2.83-2.828Z" />
+            </svg>
+          </button>
+        )}
+      </p>
     );
   }
 
   return (
-    <form action={formAction} className="inline-flex items-center gap-2">
+    <form action={formAction} className="flex flex-wrap items-center gap-2">
       {state && !state.ok && (
         <span className="text-xs text-red-600 dark:text-red-400">
           {state.error ?? 'Something went wrong.'}

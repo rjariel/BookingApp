@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   type AddonLine,
-  addonsPaidAfterEdit,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
@@ -75,24 +74,5 @@ describe('overpaymentNoteLine', () => {
     expect(overpaymentNoteLine(1, '  Customer said keep the change ')).toBe(
       'Overpaid ₱1.00: Customer said keep the change',
     );
-  });
-});
-
-describe('addonsPaidAfterEdit', () => {
-  it('keeps the payment when the total is unchanged or grows', () => {
-    expect(addonsPaidAfterEdit(100, 100, 100)).toBe(100);
-    expect(addonsPaidAfterEdit(50, 100, 200)).toBe(50);
-  });
-
-  it('takes off payment for removed add-ons', () => {
-    expect(addonsPaidAfterEdit(100, 100, 50)).toBe(50);
-    expect(addonsPaidAfterEdit(100, 100, 0)).toBe(0);
-  });
-
-  it('keeps a confirmed overpayment', () => {
-    expect(addonsPaidAfterEdit(149, 100, 100)).toBe(149);
-    expect(addonsPaidAfterEdit(149, 100, 150)).toBe(149);
-    expect(addonsPaidAfterEdit(149, 100, 50)).toBe(99);
-    expect(addonsPaidAfterEdit(149, 100, 0)).toBe(49);
   });
 });

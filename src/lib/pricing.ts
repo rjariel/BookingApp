@@ -35,17 +35,6 @@ export function overpaidAmount(total: number, paid: number): number {
   return over >= 0.01 ? over : 0;
 }
 
-/**
- * Add-ons amount paid after the booking's add-ons are edited. When the add-ons
- * total shrinks, payment that covered removed add-ons is taken off, but any
- * extra already paid beyond the old total (a confirmed overpayment, e.g. a
- * tip) is kept: that money was really collected.
- */
-export function addonsPaidAfterEdit(paid: number, oldTotal: number, newTotal: number): number {
-  const extra = Math.max(0, paid - oldTotal);
-  return round2(Math.min(paid, newTotal + extra));
-}
-
 /** The line appended to a booking's notes when staff confirm an overpayment. */
 export function overpaymentNoteLine(amount: number, reason: string): string {
   return `Overpaid ₱${amount.toFixed(2)}: ${reason.trim()}`;

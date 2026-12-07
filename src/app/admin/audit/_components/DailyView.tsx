@@ -501,6 +501,7 @@ function BookingPaymentList({
               <div className="shrink-0 text-right">
                 <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
                 <BalanceNote booking={b} />
+                <EarlierPayments payments={b.earlierPayments} />
               </div>
             </li>
           ))}
@@ -538,6 +539,24 @@ function BalanceNote({ booking: b }: { booking: AuditDay['bookingPayments'][numb
     return <p className="text-xs text-zinc-500">final payment of {fmt(b.bookingTotal)}</p>;
   }
   return null;
+}
+
+/** When the rest was paid (e.g. the deposit), so a balance payment traces back. */
+function EarlierPayments({
+  payments,
+}: {
+  payments: AuditDay['bookingPayments'][number]['earlierPayments'];
+}) {
+  if (payments.length === 0) return null;
+  return (
+    <>
+      {payments.map((p) => (
+        <p key={p.date} className="text-xs text-zinc-500">
+          {fmt(p.amount)} paid {format(parseISO(p.date), 'EEE, MMM d')} ({p.modes.join(', ')})
+        </p>
+      ))}
+    </>
+  );
 }
 
 function ExpenseList({ title, items }: { title: string; items: AuditDay['expenseItems'] }) {

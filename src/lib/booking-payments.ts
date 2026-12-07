@@ -185,6 +185,8 @@ export interface DayBookingPayment {
   sessionDate: string;
   /** Paid on earlier days. */
   paidBefore: number;
+  /** Those earlier payments, one per PH day, oldest first (e.g. the deposit). */
+  earlierPayments: { date: string; amount: number; modes: string[] }[];
   /** Still owed at the end of this day (total − everything paid up to it). */
   balanceAfter: number;
 }
@@ -238,8 +240,12 @@ export async function loadDailyBookingPayments(
             bookingId: bookingPayments.bookingId,
             date: paidDay,
             amount: sql<string>`SUM(${bookingPayments.amount})`,
+            modes: sql<
+              string[]
+            >`array_agg(DISTINCT COALESCE(${paymentModes.name}, 'Cash') ORDER BY COALESCE(${paymentModes.name}, 'Cash'))`,
           })
           .from(bookingPayments)
+          .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
           .where(
             and(
               inArray(bookingPayments.bookingId, bookingIds),
@@ -247,10 +253,13 @@ export async function loadDailyBookingPayments(
             ),
           )
           .groupBy(bookingPayments.bookingId, paidDay);
-  const paidBeforeDay = (bookingId: string, day: string) =>
+  const earlierDays = (bookingId: string, day: string) =>
     history
       .filter((h) => h.bookingId === bookingId && h.date < day)
-      .reduce((sum, h) => sum + parseFloat(h.amount), 0);
+      .map((h) => ({ date: h.date, amount: round2(parseFloat(h.amount)), modes: h.modes }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  const paidBeforeDay = (bookingId: string, day: string) =>
+    earlierDays(bookingId, day).reduce((sum, h) => sum + h.amount, 0);
 
   const byDay = new Map<string, DayBookingPayment[]>();
   for (const r of rows) {
@@ -268,6 +277,7 @@ export async function loadDailyBookingPayments(
       bookingTotal: parseFloat(r.bookingTotal),
       sessionDate: r.sessionDate,
       paidBefore: round2(paidBefore),
+      earlierPayments: earlierDays(r.bookingId, r.date).filter((h) => Math.abs(h.amount) >= 0.005),
       balanceAfter: round2(parseFloat(r.bookingTotal) - paidBefore - amount),
     });
     byDay.set(r.date, list);

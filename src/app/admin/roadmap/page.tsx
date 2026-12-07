@@ -1,3 +1,5 @@
+import { requireAdminPage } from '@/lib/permissions';
+
 const PHASES = [
   { id: '0', name: 'Environment & stack', state: 'done' },
   { id: '1', name: 'Auth — admin + staff', state: 'done' },
@@ -17,7 +19,8 @@ function StateDot({ state }: { state: string }) {
   return <span className={`size-1.5 shrink-0 rounded-full ${color}`} aria-hidden />;
 }
 
-export default function RoadmapPage() {
+export default async function RoadmapPage() {
+  await requireAdminPage();
   const done = PHASES.filter((p) => p.state === 'done').length;
 
   return (

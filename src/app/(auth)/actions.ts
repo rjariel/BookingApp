@@ -10,7 +10,7 @@ import { db } from '@/db';
 import { passwordResetTokens, users } from '@/db/schema';
 import { env } from '@/env';
 import { logActivity } from '@/lib/activity-log';
-import { sendPasswordResetEmail } from '@/lib/email';
+import { passwordResetEnabled, sendPasswordResetEmail } from '@/lib/email';
 import { hashPassword } from '@/lib/password';
 
 // ── Sign-in ────────────────────────────────────────────────────────────
@@ -26,7 +26,10 @@ export async function signInAction(_prev: SignInState, formData: FormData): Prom
     });
   } catch (e) {
     if (e instanceof AuthError) {
-      return { error: 'Invalid email, username, or password.' };
+      return {
+        error:
+          'Invalid email, username, or password. After 5 failed attempts, sign-in is paused for 15 minutes.',
+      };
     }
     // signIn throws a redirect — let it propagate.
     throw e;
@@ -43,6 +46,9 @@ export async function requestPasswordResetAction(
   _prev: ForgotState,
   formData: FormData,
 ): Promise<ForgotState> {
+  // Server actions can be called directly, so the page redirect alone isn't enough.
+  if (!passwordResetEnabled()) return { error: 'Password reset is not available.' };
+
   const parsed = emailSchema.safeParse({ email: formData.get('email') });
   if (!parsed.success) return { error: 'Enter a valid email address.' };
 

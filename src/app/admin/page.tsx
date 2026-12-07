@@ -1,4 +1,4 @@
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, notInArray } from 'drizzle-orm';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { auth } from '@/auth';
@@ -50,6 +50,8 @@ async function getActivityLog() {
     })
     .from(activityLog)
     .leftJoin(users, eq(activityLog.actorId, users.id))
+    // Sign-in records exist for the brute-force guard, not for this feed.
+    .where(notInArray(activityLog.action, ['login', 'login_failed']))
     .orderBy(desc(activityLog.createdAt))
     .limit(200);
 

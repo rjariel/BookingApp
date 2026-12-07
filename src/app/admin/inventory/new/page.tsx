@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { requireModule } from '@/lib/permissions';
 import ItemForm from '../_components/ItemForm';
 import { createItem } from '../actions';
 
@@ -12,7 +13,8 @@ async function createAndRedirect(formData: FormData) {
   return result;
 }
 
-export default function NewItemPage() {
+export default async function NewItemPage() {
+  await requireModule('inventory');
   return (
     <div className="p-6">
       <div className="mb-6">

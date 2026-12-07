@@ -1,4 +1,5 @@
 import LoginForm from '@/components/LoginForm';
+import { passwordResetEnabled } from '@/lib/email';
 
 export default function LoginPage() {
   return (
@@ -7,7 +8,7 @@ export default function LoginPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">BookingApp admin &amp; staff</p>
       </header>
-      <LoginForm />
+      <LoginForm showForgotPassword={passwordResetEnabled()} />
     </div>
   );
 }

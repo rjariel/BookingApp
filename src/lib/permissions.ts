@@ -1,6 +1,7 @@
 import 'server-only';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import { ALL_MODULES, roles } from '@/db/schema';
@@ -15,7 +16,10 @@ export type ModuleSlug = (typeof ALL_MODULES)[number];
  *    If base_role = 'admin' the role implicitly gets all modules.
  * 2. Fallback (no roleId): admin base role gets all; staff gets STAFF_DEFAULT_MODULES.
  */
-export async function getUserModules(
+// Wrapped in React `cache` so the layout, the page and any server action helpers
+// called during one request share a single roles lookup instead of each
+// running their own query.
+export const getUserModules = cache(async function getUserModules(
   _userId: string,
   role: string,
   roleId?: string | null,
@@ -41,7 +45,7 @@ export async function getUserModules(
   // Legacy fallback (no role assigned yet)
   if (role === 'admin') return new Set(ALL_MODULES);
   return new Set(STAFF_DEFAULT_MODULES);
-}
+});
 
 /** Modules staff get by default when no role is assigned (backward compat). */
 export const STAFF_DEFAULT_MODULES: ModuleSlug[] = [
@@ -100,4 +104,15 @@ export async function getSessionWithModules() {
     session.user.roleId,
   );
   return { user: session.user, modules };
+}
+
+/**
+ * Page gate for admin-only screens: redirects anyone else to /admin/forbidden
+ * (requireAdmin in auth-utils throws, which suits Server Actions, not pages).
+ */
+export async function requireAdminPage(): Promise<string> {
+  const session = await auth();
+  if (!session?.user?.id) redirect('/login');
+  if (session.user.role !== 'admin') redirect('/admin/forbidden');
+  return session.user.id;
 }

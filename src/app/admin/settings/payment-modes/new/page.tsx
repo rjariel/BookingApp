@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { requireModule } from '@/lib/permissions';
 import PaymentModeForm from '../_components/PaymentModeForm';
 import { createPaymentMode } from '../actions';
 
 export const metadata = { title: 'New Payment Mode' };
 
-export default function NewPaymentModePage() {
+export default async function NewPaymentModePage() {
+  await requireModule('payment_modes');
   async function action(formData: FormData) {
     'use server';
     const result = await createPaymentMode(formData);

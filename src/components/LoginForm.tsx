@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useActionState } from 'react';
 import { type SignInState, signInAction } from '@/app/(auth)/actions';
 
-function LoginFormInner() {
+function LoginFormInner({ showForgotPassword }: { showForgotPassword: boolean }) {
   const [state, action, pending] = useActionState<SignInState, FormData>(signInAction, null);
   const params = useSearchParams();
   const wasReset = params.get('reset') === '1';
@@ -64,22 +64,24 @@ function LoginFormInner() {
           >
             {pending ? 'Signing in…' : 'Sign in'}
           </button>
-          <Link
-            href="/forgot-password"
-            className="text-center text-xs text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-          >
-            Forgot password?
-          </Link>
+          {showForgotPassword && (
+            <Link
+              href="/forgot-password"
+              className="text-center text-xs text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+            >
+              Forgot password?
+            </Link>
+          )}
         </div>
       </form>
     </div>
   );
 }
 
-export default function LoginForm() {
+export default function LoginForm({ showForgotPassword }: { showForgotPassword: boolean }) {
   return (
     <Suspense>
-      <LoginFormInner />
+      <LoginFormInner showForgotPassword={showForgotPassword} />
     </Suspense>
   );
 }

@@ -1,4 +1,5 @@
 import LoginForm from '@/components/LoginForm';
+import { passwordResetEnabled } from '@/lib/email';
 import { getStudioProfile } from '@/lib/store-settings';
 
 export default async function Home() {
@@ -25,7 +26,7 @@ export default async function Home() {
           </header>
 
           {/* Login form */}
-          <LoginForm />
+          <LoginForm showForgotPassword={passwordResetEnabled()} />
         </div>
       </div>
     </main>

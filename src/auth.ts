@@ -1,11 +1,56 @@
-import { eq, or } from 'drizzle-orm';
+import { and, eq, gt, or, sql } from 'drizzle-orm';
 import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
+import { cache } from 'react';
 import { z } from 'zod';
 import { authConfig } from '@/auth.config';
 import { db } from '@/db';
-import { roles, users } from '@/db/schema';
+import { activityLog, roles, users } from '@/db/schema';
+import { logActivity } from '@/lib/activity-log';
 import { verifyPassword } from '@/lib/password';
+
+/**
+ * Current access for a signed-in user, read fresh from the database.
+ * The JWT lives 30 days, so without this a deactivated user (or a demoted
+ * admin) would keep their old access until the token expired. Cached per
+ * request so the layout, page and actions share one lookup.
+ */
+const loadUserAccess = cache(async (userId: string) => {
+  const [row] = await db
+    .select({
+      active: users.active,
+      role: users.role,
+      roleId: users.roleId,
+      roleName: roles.name,
+    })
+    .from(users)
+    .leftJoin(roles, eq(users.roleId, roles.id))
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row ?? null;
+});
+
+// Brute-force guard: after this many wrong passwords on one account, sign-in
+// for that account is refused for the rest of the window. Counted from the
+// activity log, reset by a successful sign-in.
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+
+async function recentFailedLogins(userId: string): Promise<number> {
+  const since = new Date(Date.now() - LOCKOUT_WINDOW_MS);
+  const [row] = await db
+    .select({ failures: sql<number>`count(*)::int` })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.action, 'login_failed'),
+        eq(activityLog.entityId, userId),
+        gt(activityLog.createdAt, since),
+        sql`${activityLog.createdAt} > coalesce((select max(created_at) from activity_log where action = 'login' and entity_id = ${userId}), '-infinity'::timestamptz)`,
+      ),
+    );
+  return row?.failures ?? 0;
+}
 
 const credentialsSchema = z.object({
   login: z.string().min(1),
@@ -37,8 +82,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (!user?.active) return null;
 
+        if ((await recentFailedLogins(user.id)) >= MAX_FAILED_LOGINS) return null;
+
         const valid = await verifyPassword(user.passwordHash, password);
-        if (!valid) return null;
+        if (!valid) {
+          await logActivity({ action: 'login_failed', entityType: 'user', entityId: user.id });
+          return null;
+        }
+        await logActivity({
+          actorId: user.id,
+          action: 'login',
+          entityType: 'user',
+          entityId: user.id,
+        });
 
         // Load the role name if a role is assigned
         let roleName: string | undefined;
@@ -61,12 +117,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     // Keep the edge-safe authorized guard from authConfig.
     authorized: authConfig.callbacks?.authorized,
-    jwt({ token, user }) {
+    async jwt({ token, user }) {
       if (user) {
         token.role = user.role;
         token.roleId = user.roleId;
         token.roleName = user.roleName;
+        return token;
       }
+      // Every later request: re-check the user. Returning null ends the session,
+      // so deactivation and role changes take effect immediately.
+      if (!token.sub) return null;
+      const access = await loadUserAccess(token.sub);
+      if (!access?.active) return null;
+      token.role = access.role;
+      token.roleId = access.roleId ?? undefined;
+      token.roleName = access.roleName ?? undefined;
       return token;
     },
     session({ session, token }) {

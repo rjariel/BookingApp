@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { requireModule } from '@/lib/permissions';
 import ExpenseTypeForm from '../_components/ExpenseTypeForm';
 import { createExpenseType } from '../actions';
 
 export const metadata = { title: 'New Expense Type' };
 
 export default async function NewExpenseTypePage() {
+  await requireModule('expense_types');
   async function action(formData: FormData) {
     'use server';
     const result = await createExpenseType(formData);

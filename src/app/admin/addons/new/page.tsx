@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { requireModule } from '@/lib/permissions';
 import AddonForm from '../_components/AddonForm';
 import { createAddon } from '../actions';
 
 export const metadata = { title: 'New Add-on — BookingApp' };
 
-export default function NewAddonPage() {
+export default async function NewAddonPage() {
+  await requireModule('addons');
   async function action(formData: FormData) {
     'use server';
     const result = await createAddon(formData);

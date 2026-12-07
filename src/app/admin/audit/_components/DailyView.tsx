@@ -234,24 +234,34 @@ function DayDetail({
         </button>
       </div>
 
-      {/* Sales for the day */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Pill label="Total paid" value={fmt(d.income)} tone={toneFor(d.income, TONE.total)} />
-        <Pill label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
-        <Pill
-          label="Non-cash"
-          value={fmt(d.nonCash)}
-          tone={toneFor(d.nonCash, TONE.nonCash)}
-          note={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
-        />
-        <Pill
-          label="Net sales"
-          value={fmt(d.income - d.expenses)}
-          note={d.expenses > 0 ? `after ${fmt(d.expenses)} expenses` : undefined}
-        />
-      </div>
+      <div className="mt-1 grid gap-x-8 gap-y-5 md:grid-cols-2 lg:grid-cols-4">
+        {/* Sales for the day: one compact card, a row per figure */}
+        <section className="self-start rounded-md border border-zinc-200 bg-white px-3 py-1 dark:border-zinc-800 dark:bg-zinc-950/40">
+          <h3 className="pt-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500">
+            Sales
+          </h3>
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <SummaryRow
+              label="Total paid"
+              value={fmt(d.income)}
+              tone={toneFor(d.income, TONE.total)}
+            />
+            <SummaryRow label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
+            <SummaryRow
+              label="Non-cash"
+              value={fmt(d.nonCash)}
+              tone={toneFor(d.nonCash, TONE.nonCash)}
+              detail={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
+            />
+            <SummaryRow
+              label="Net sales"
+              value={fmt(d.income - d.expenses)}
+              detail={d.expenses > 0 ? `after ${fmt(d.expenses)} expenses` : undefined}
+              strong
+            />
+          </div>
+        </section>
 
-      <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2 lg:grid-cols-3">
         <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
 
         {/* Cash in the studio */}
@@ -400,24 +410,35 @@ function DayDetail({
   );
 }
 
-function Pill({
+/** One figure in the day's Sales card: label (+ optional detail) left, amount right. */
+function SummaryRow({
   label,
   value,
   tone,
-  note,
+  detail,
+  strong,
 }: {
   label: string;
   value: string;
   tone?: string;
-  note?: string;
+  detail?: string;
+  strong?: boolean;
 }) {
   return (
-    <div className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/40">
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className={`text-base font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`}>
+    <div className="flex items-baseline justify-between gap-3 py-2">
+      <div className="min-w-0">
+        <p
+          className={`text-sm ${strong ? 'font-semibold text-zinc-900 dark:text-zinc-100' : 'text-zinc-500'}`}
+        >
+          {label}
+        </p>
+        {detail && <p className="mt-0.5 truncate text-xs text-zinc-400">{detail}</p>}
+      </div>
+      <p
+        className={`shrink-0 tabular-nums ${strong ? 'text-base font-semibold' : 'text-sm font-medium'} ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`}
+      >
         {value}
       </p>
-      {note && <p className="truncate text-xs text-zinc-500">{note}</p>}
     </div>
   );
 }

@@ -205,7 +205,7 @@ function DayDetail({
   const otherExpenseItems = d.expenseItems.filter((e) => !e.fromDrawer);
   return (
     <div
-      className={`rounded-lg border px-5 py-4 ${
+      className={`rounded-lg border px-4 py-3 ${
         flagged
           ? 'border-red-200 bg-red-50/50 dark:border-red-900 dark:bg-red-950/10'
           : missing
@@ -213,7 +213,7 @@ function DayDetail({
             : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/50'
       }`}
     >
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
           {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
           {isLive(d, today) && (
@@ -251,12 +251,12 @@ function DayDetail({
         />
       </div>
 
-      <BookingPaymentList items={d.bookingPayments} total={d.income} />
+      <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2 lg:grid-cols-3">
+        <BookingPaymentList items={d.bookingPayments} total={d.income} />
 
-      <div className="mt-5 grid gap-6 md:grid-cols-2">
         {/* Cash in the studio */}
         <section>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+          <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500">
             Cash in the studio
           </h3>
           <dl className="text-sm">
@@ -314,7 +314,7 @@ function DayDetail({
               tone={d.reported !== null ? TONE.eod : undefined}
               total={!showDrawer}
             />
-            <div className="flex items-center justify-between gap-4 py-1.5">
+            <div className="flex items-center justify-between gap-4 py-1">
               <dt className="text-zinc-500">Check</dt>
               <dd>
                 {d.variance !== null ? (
@@ -351,7 +351,7 @@ function DayDetail({
 
         {/* Expenses breakdown */}
         <section>
-          <h3 className="mb-2 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
+          <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
             <span>Expenses</span>
             <span
               className={`text-sm normal-case tracking-normal ${toneFor(d.expenses, TONE.expenses)}`}
@@ -369,13 +369,13 @@ function DayDetail({
           )}
 
           {d.overpayments.length > 0 && (
-            <div className="mt-5">
-              <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+            <div className="mt-4">
+              <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500">
                 Overpaid bookings
               </h3>
               <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
                 {d.overpayments.map((o) => (
-                  <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1.5">
+                  <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1">
                     <Link
                       href={`/admin/bookings/${o.bookingId}`}
                       className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
@@ -412,9 +412,9 @@ function Pill({
   note?: string;
 }) {
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950/40">
+    <div className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/40">
       <p className="text-xs text-zinc-500">{label}</p>
-      <p className={`text-lg font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`}>
+      <p className={`text-base font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-100'}`}>
         {value}
       </p>
       {note && <p className="truncate text-xs text-zinc-500">{note}</p>}
@@ -437,7 +437,7 @@ function Line({
 }) {
   return (
     <div
-      className={`flex items-center justify-between gap-4 py-1.5 ${
+      className={`flex items-center justify-between gap-4 py-1 ${
         total ? 'mt-1 border-t border-zinc-200 pt-2 dark:border-zinc-800' : ''
       }`}
     >
@@ -451,11 +451,7 @@ function Line({
         {label}
         {hint && <span className="ml-1.5 text-xs text-zinc-400">{hint}</span>}
       </dt>
-      <dd
-        className={`font-medium ${tone ?? 'text-zinc-800 dark:text-zinc-200'} ${total ? 'text-base' : ''}`}
-      >
-        {value}
-      </dd>
+      <dd className={`font-medium ${tone ?? 'text-zinc-800 dark:text-zinc-200'} `}>{value}</dd>
     </div>
   );
 }
@@ -469,8 +465,8 @@ function BookingPaymentList({
   total: number;
 }) {
   return (
-    <section className="mt-5">
-      <h3 className="mb-2 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
+    <section>
+      <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
         <span>Bookings paid</span>
         {items.length > 0 && (
           <span className="normal-case tracking-normal">
@@ -483,7 +479,7 @@ function BookingPaymentList({
       ) : (
         <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
           {items.map((b) => (
-            <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1.5">
+            <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
                 <Link
                   href={`/admin/bookings/${b.bookingId}`}
@@ -524,7 +520,7 @@ function ExpenseList({ title, items }: { title: string; items: AuditDay['expense
           <li
             // biome-ignore lint/suspicious/noArrayIndexKey: expense items have no stable id here
             key={`${item.type}-${i}`}
-            className="flex items-start justify-between gap-4 py-1.5"
+            className="flex items-start justify-between gap-4 py-1"
           >
             <div className="min-w-0">
               <p className="text-zinc-800 dark:text-zinc-200">

@@ -3,7 +3,6 @@
 import { useActionState, useState } from 'react';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
-import OverpaymentConfirm from './OverpaymentConfirm';
 
 type AddonOption = { id: string; name: string; price: string };
 type CurrentAddon = { addonId: string; name: string; qty: number; unitPrice: string };
@@ -266,8 +265,6 @@ export default function AddonsPanel({
           </span>
         )}
       </label>
-
-      <OverpaymentConfirm total={total} paid={amountNum} />
 
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-zinc-500">Payment method</span>

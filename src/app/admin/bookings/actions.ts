@@ -673,8 +673,9 @@ const saveAddonsSchema = z.object({
  * add-on can be picked (not only the package's). Lines already on the booking
  * keep the price they were sold at; new lines take today's price. Changing the
  * lines follows `canEditBookingItems`; recording a payment doesn't. The amount
- * is the cumulative add-ons amount paid; more than the add-ons total needs a
- * confirmed reason (same as the package payment). An optional note is appended
+ * is the cumulative add-ons amount paid, with no upper limit (going over the
+ * add-ons total shows as overpaid on the booking and in the audit). An optional
+ * note is appended
  * to the booking's notes.
  */
 export async function saveBookingAddons(id: string, formData: FormData): Promise<ActionResult> {
@@ -773,8 +774,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   if (newAddonsPaid > 0 && !modeId) {
     return { ok: false, error: 'Select how the add-ons payment was made.' };
   }
-  const overpayment = checkOverpayment(addonsTotal, newAddonsPaid, formData);
-  if (!overpayment.ok) return { ok: false, error: overpayment.error };
+  const overpaidBy = overpaidAmount(addonsTotal, newAddonsPaid);
 
   const paid = resolvePaidAt(raw.data.paidOn, booking.startsAt);
   if (!paid.ok) return { ok: false, error: paid.error };
@@ -784,8 +784,9 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   const paymentStatus = paymentStatusFor(amountTotal, newAmountPaid);
   const newModeId = newAddonsPaid > 0 ? modeId : null;
 
-  let notes = appendNoteLine(booking.notes, overpayment.noteLine);
-  if (raw.data.addonsNote) notes = appendNoteLine(notes, `Add-ons: ${raw.data.addonsNote}`);
+  const notes = raw.data.addonsNote
+    ? appendNoteLine(booking.notes, `Add-ons: ${raw.data.addonsNote}`)
+    : booking.notes;
 
   await db.transaction(async (tx) => {
     if (linesChanged) {
@@ -831,7 +832,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
       addonsAmountPaid: newAddonsPaid,
       paymentStatus,
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
-      ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+      ...(overpaidBy > 0 && { overpaidBy }),
       ...(raw.data.addonsNote && { note: raw.data.addonsNote }),
     },
   });

@@ -54,19 +54,22 @@ export default async function TodaysBookings({ date }: { date?: string } = {}) {
             <Link
               key={row.id}
               href={`/admin/bookings/${row.id}`}
-              className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+              className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-zinc-50 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-800/50"
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                   {row.client?.name ?? '—'}
                 </p>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  {row.package?.name} · {fmtTime.format(row.startsAt)} –{' '}
-                  {fmtTime.format(row.endsAt)}
+                  {row.package?.name} ·{' '}
+                  <span className="whitespace-nowrap">
+                    {fmtTime.format(row.startsAt)} – {fmtTime.format(row.endsAt)}
+                  </span>
                 </p>
               </div>
-              <div className="ml-4 flex shrink-0 items-center gap-3">
-                <div className="text-right">
+              {/* Phones: amount + badge on a second line; sm and up: on the right */}
+              <div className="flex items-center justify-between gap-3 sm:ml-4 sm:shrink-0 sm:justify-end">
+                <div className="sm:text-right">
                   <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                     ₱
                     {parseFloat(row.amountTotal).toLocaleString('en-PH', {

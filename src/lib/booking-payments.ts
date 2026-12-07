@@ -181,6 +181,8 @@ export interface DayBookingPayment {
   modes: string[];
   /** The booking's full price (package + add-ons). */
   bookingTotal: number;
+  /** Session date, "YYYY-MM-DD" (PH). Later than `date` = paid in advance. */
+  sessionDate: string;
   /** Paid on earlier days. */
   paidBefore: number;
   /** Still owed at the end of this day (total − everything paid up to it). */
@@ -204,6 +206,7 @@ export async function loadDailyBookingPayments(
       client: clients.name,
       packageName: packages.name,
       bookingTotal: bookings.amountTotal,
+      sessionDate: sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`,
       amount: sql<string>`SUM(${bookingPayments.amount})`,
       modes: sql<
         string[]
@@ -263,6 +266,7 @@ export async function loadDailyBookingPayments(
       amount,
       modes: r.modes,
       bookingTotal: parseFloat(r.bookingTotal),
+      sessionDate: r.sessionDate,
       paidBefore: round2(paidBefore),
       balanceAfter: round2(parseFloat(r.bookingTotal) - paidBefore - amount),
     });

@@ -252,7 +252,7 @@ function DayDetail({
       </div>
 
       <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2 lg:grid-cols-3">
-        <BookingPaymentList items={d.bookingPayments} total={d.income} />
+        <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
 
         {/* Cash in the studio */}
         <section>
@@ -458,9 +458,12 @@ function Line({
 
 /** Who paid that day: one row per booking, adding up to Total paid. */
 function BookingPaymentList({
+  date,
   items,
   total,
 }: {
+  /** The audit day, "YYYY-MM-DD"; a session after it means paid in advance. */
+  date: string;
   items: AuditDay['bookingPayments'];
   total: number;
 }) {
@@ -481,12 +484,15 @@ function BookingPaymentList({
           {items.map((b) => (
             <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
-                <Link
-                  href={`/admin/bookings/${b.bookingId}`}
-                  className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
-                >
-                  {b.client}
-                </Link>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <Link
+                    href={`/admin/bookings/${b.bookingId}`}
+                    className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
+                  >
+                    {b.client}
+                  </Link>
+                  {b.sessionDate > date && <AdvancePill sessionDate={b.sessionDate} />}
+                </p>
                 <p className="text-xs text-zinc-500">
                   {b.packageName}
                   <span className="ml-1.5 text-zinc-400">· {b.modes.join(', ')}</span>
@@ -505,6 +511,18 @@ function BookingPaymentList({
         </ul>
       )}
     </section>
+  );
+}
+
+/** Paid before the session day: "ADV Booking" and the session's date. */
+function AdvancePill({ sessionDate }: { sessionDate: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium leading-none text-violet-700 ring-1 ring-inset ring-violet-200 dark:bg-violet-950/30 dark:text-violet-400 dark:ring-violet-800">
+      ADV Booking
+      <span className="font-normal opacity-80">
+        · {format(parseISO(sessionDate), 'EEE, MMM d')}
+      </span>
+    </span>
   );
 }
 

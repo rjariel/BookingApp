@@ -378,7 +378,7 @@ function DayDetail({
                   <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1">
                     <Link
                       href={`/admin/bookings/${o.bookingId}`}
-                      className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
+                      className="text-zinc-800 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-800 dark:text-zinc-200 dark:decoration-zinc-600 dark:hover:decoration-zinc-200"
                     >
                       {o.client}
                     </Link>
@@ -487,7 +487,7 @@ function BookingPaymentList({
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <Link
                     href={`/admin/bookings/${b.bookingId}`}
-                    className="text-zinc-800 underline-offset-2 hover:underline dark:text-zinc-200"
+                    className="text-zinc-800 underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-800 dark:text-zinc-200 dark:decoration-zinc-600 dark:hover:decoration-zinc-200"
                   >
                     {b.client}
                   </Link>

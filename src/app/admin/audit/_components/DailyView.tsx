@@ -481,7 +481,11 @@ function Line({
   );
 }
 
-/** Who paid that day: one row per booking, adding up to Total paid. */
+/**
+ * Who paid that day: one row per booking, adding up to Total paid. Sessions
+ * that day paid in advance are listed too (`sessionOnly`, amount 0), so staff
+ * see them on the shoot day without them counting as that day's sales.
+ */
 function BookingPaymentList({
   date,
   items,
@@ -522,19 +526,22 @@ function BookingPaymentList({
                   >
                     {b.client}
                   </Link>
+                  <BalanceDuePill booking={b} date={date} />
                 </p>
                 <p className="truncate text-xs text-zinc-500">
                   {b.packageName}
                   <span className="ml-1.5 text-zinc-400">
                     ·{' '}
-                    {b.byMode.some((m) => m.amount < 0)
-                      ? b.byMode
-                          .map(
-                            (m) =>
-                              `${m.mode} ${m.amount < 0 ? '−' : '+'}${fmt(Math.abs(m.amount))}`,
-                          )
-                          .join(' · ')
-                      : b.modes.join(', ')}
+                    {b.sessionOnly
+                      ? 'session today, paid in advance'
+                      : b.byMode.some((m) => m.amount < 0)
+                        ? b.byMode
+                            .map(
+                              (m) =>
+                                `${m.mode} ${m.amount < 0 ? '−' : '+'}${fmt(Math.abs(m.amount))}`,
+                            )
+                            .join(' · ')
+                        : b.modes.join(', ')}
                   </span>
                   {b.sessionDate > date && (
                     <span className="ml-1.5 text-violet-600 dark:text-violet-400">
@@ -544,8 +551,14 @@ function BookingPaymentList({
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
-                <BalanceNote booking={b} />
+                {b.sessionOnly ? (
+                  <p className="text-xs text-zinc-400" title="Paid on an earlier day">
+                    not in today’s sales
+                  </p>
+                ) : (
+                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
+                )}
+                <BalanceNote booking={b} date={date} />
                 <EarlierPayments payments={b.earlierPayments} />
               </div>
             </li>
@@ -561,7 +574,14 @@ function BookingPaymentList({
 }
 
 /** What a partial payment left: the balance as of that day, or that it settled one. */
-function BalanceNote({ booking: b }: { booking: AuditDay['bookingPayments'][number] }) {
+function BalanceNote({
+  booking: b,
+  date,
+}: {
+  booking: AuditDay['bookingPayments'][number];
+  date: string;
+}) {
+  if (b.sessionOnly || hasBalanceDuePill(b, date)) return null;
   if (Math.abs(b.amount - b.bookingTotal) < 0.01) return null;
   if (b.balanceAfter >= 0.01) {
     return (
@@ -572,6 +592,27 @@ function BalanceNote({ booking: b }: { booking: AuditDay['bookingPayments'][numb
     return <p className="text-xs text-zinc-500">final payment of {fmt(b.bookingTotal)}</p>;
   }
   return null;
+}
+
+/** Shoot day, with a deposit paid on an earlier day and money still owed. */
+function hasBalanceDuePill(b: AuditDay['bookingPayments'][number], date: string): boolean {
+  return b.sessionDate === date && b.paidBefore >= 0.01 && b.balanceAfter >= 0.01;
+}
+
+/** Hard-to-miss reminder to collect the rest of an advance deposit at the door. */
+function BalanceDuePill({
+  booking: b,
+  date,
+}: {
+  booking: AuditDay['bookingPayments'][number];
+  date: string;
+}) {
+  if (!hasBalanceDuePill(b, date)) return null;
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+      Balance due {fmt(b.balanceAfter)}
+    </span>
+  );
 }
 
 /** When the rest was paid (e.g. the deposit), so a balance payment traces back. */

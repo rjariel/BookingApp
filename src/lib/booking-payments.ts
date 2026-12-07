@@ -191,6 +191,12 @@ export interface DayBookingPayment {
   earlierPayments: { date: string; amount: number; modes: string[] }[];
   /** Still owed at the end of this day (total − everything paid up to it). */
   balanceAfter: number;
+  /**
+   * Listed only because this is the session day and it was paid in advance:
+   * nothing was collected for it today (`amount` is 0), so it adds nothing to
+   * the day's sales. A session-day payment (add-ons, balance) is a normal row.
+   */
+  sessionOnly?: boolean;
 }
 
 /**
@@ -313,6 +319,92 @@ export async function loadDailyBookingPayments(
       balanceAfter: round2(parseFloat(r.bookingTotal) - paidBefore - amount),
     });
     byDay.set(r.date, list);
+  }
+  return byDay;
+}
+
+/**
+ * Sessions in [startDay, endDayExclusive) that were paid (in part or in full)
+ * on an earlier day, keyed by session day, so the audit can list them on the
+ * day of the shoot without counting them as that day's sales. Amount 0;
+ * `earlierPayments` holds what was paid before. Cancelled and rebooked
+ * bookings are left out (they have no session that day).
+ */
+export async function loadPrepaidSessions(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<Map<string, DayBookingPayment[]>> {
+  const sessionDay = sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
+  const sessions = await db
+    .select({
+      bookingId: bookings.id,
+      client: clients.name,
+      packageName: packages.name,
+      bookingTotal: bookings.amountTotal,
+      sessionDate: sessionDay,
+    })
+    .from(bookings)
+    .innerJoin(clients, eq(bookings.clientId, clients.id))
+    .innerJoin(packages, eq(bookings.packageId, packages.id))
+    .where(
+      and(
+        gte(bookings.startsAt, phStart(startDay)),
+        lt(bookings.startsAt, phStart(endDayExclusive)),
+        sql`${bookings.status} NOT IN ('cancelled','rebooked')`,
+      ),
+    )
+    .orderBy(bookings.startsAt);
+  if (sessions.length === 0) return new Map();
+
+  const history = await db
+    .select({
+      bookingId: bookingPayments.bookingId,
+      date: paidDay,
+      amount: sql<string>`SUM(${bookingPayments.amount})`,
+      modes: sql<
+        string[]
+      >`array_agg(DISTINCT COALESCE(${paymentModes.name}, 'Cash') ORDER BY COALESCE(${paymentModes.name}, 'Cash'))`,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      and(
+        inArray(
+          bookingPayments.bookingId,
+          sessions.map((x) => x.bookingId),
+        ),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(bookingPayments.bookingId, paidDay);
+
+  const byDay = new Map<string, DayBookingPayment[]>();
+  for (const x of sessions) {
+    const earlierPayments = history
+      .filter((h) => h.bookingId === x.bookingId && h.date < x.sessionDate)
+      .map((h) => ({ date: h.date, amount: round2(parseFloat(h.amount)), modes: h.modes }))
+      .filter((h) => Math.abs(h.amount) >= 0.005)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const paidBefore = round2(earlierPayments.reduce((sum, h) => sum + h.amount, 0));
+    if (paidBefore < 0.01) continue;
+    const total = parseFloat(x.bookingTotal);
+    const list = byDay.get(x.sessionDate) ?? [];
+    list.push({
+      date: x.sessionDate,
+      bookingId: x.bookingId,
+      client: x.client,
+      packageName: x.packageName,
+      amount: 0,
+      modes: [],
+      byMode: [],
+      bookingTotal: total,
+      sessionDate: x.sessionDate,
+      paidBefore,
+      earlierPayments,
+      balanceAfter: round2(total - paidBefore),
+      sessionOnly: true,
+    });
+    byDay.set(x.sessionDate, list);
   }
   return byDay;
 }

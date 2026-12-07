@@ -38,6 +38,7 @@ import {
   loadDailyNonCashByMode,
   loadDailyPayments,
   loadOverpayments,
+  loadPrepaidSessions,
 } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
@@ -298,6 +299,19 @@ export async function getMonthlyReport(year: number, month: number): Promise<Rep
   };
 }
 
+/**
+ * The day's payments plus sessions that day paid in advance. A session that
+ * also had money collected today (add-ons, the balance) already has its own
+ * row, which shows the earlier payments too, so it isn't listed twice.
+ */
+function withPrepaidSessions(
+  paid: DayBookingPayment[],
+  prepaid: DayBookingPayment[],
+): DayBookingPayment[] {
+  const listed = new Set(paid.map((b) => b.bookingId));
+  return [...paid, ...prepaid.filter((b) => !listed.has(b.bookingId))];
+}
+
 export interface AuditExpenseItem {
   type: string;
   description: string | null;
@@ -459,6 +473,7 @@ async function loadAuditDays(
     payments,
     nonCashByMode,
     bookingPaymentsByDay,
+    prepaidByDay,
     overpayments,
     expenseRows,
     reportRows,
@@ -469,6 +484,7 @@ async function loadAuditDays(
     loadDailyPayments(flowStart, endExclusive),
     loadDailyNonCashByMode(start, endExclusive),
     loadDailyBookingPayments(start, endExclusive),
+    loadPrepaidSessions(start, endExclusive),
     loadOverpayments(start, endExclusive),
     db
       .select({
@@ -576,7 +592,10 @@ async function loadAuditDays(
       advancesOut: round2(dailyAdvancesOut.get(date) ?? 0),
       repayments: dailyRepayments.get(date) ?? 0,
       overpayments: dailyOverpayments.get(date) ?? [],
-      bookingPayments: (bookingPaymentsByDay.get(date) ?? []).map(({ date: _, ...b }) => b),
+      bookingPayments: withPrepaidSessions(
+        bookingPaymentsByDay.get(date) ?? [],
+        prepaidByDay.get(date) ?? [],
+      ).map(({ date: _, ...b }) => b),
       startCash,
       expectedCash: expected,
       reported,

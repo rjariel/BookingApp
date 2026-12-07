@@ -89,56 +89,54 @@ export default async function AdminDashboard({ searchParams }: Props) {
 
   return (
     <div className="space-y-8 px-4 py-8" suppressHydrationWarning>
-      {/* Header with Available Slots centered between the title and the New Booking controls */}
-      <div className="flex flex-wrap items-stretch justify-between gap-6">
-        <div className="rounded-lg bg-indigo-50/60 px-4 py-3 dark:bg-indigo-950/20">
-          <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Dashboard</h1>
-          <p className="mt-0.5 text-sm text-zinc-500">
-            {new Intl.DateTimeFormat('en-PH', {
-              timeZone: PH_TIMEZONE,
-              weekday: 'long',
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric',
-            }).format(new Date())}
-          </p>
-          <OnDutyToday
-            today={today}
-            allStaff={allStaff}
-            currentDuty={dutyRoster.map((d) => ({
-              userId: d.userId,
-              name: d.name ?? 'Unknown',
-            }))}
-            canEdit={canEditDuty}
-          />
-        </div>
-
-        <Suspense fallback={<Skeleton className="h-16 flex-1" />}>
-          <div className="min-w-0 flex-1 rounded-lg border-l border-zinc-200 bg-emerald-50/60 px-4 py-3 pl-6 dark:border-zinc-700 dark:bg-emerald-950/10">
-            <h2 className="mb-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Available Slots Today
-            </h2>
-            <AvailableSlots />
+      {/* Header: title, date and on-duty on the left; date filter + New Booking on the right */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Dashboard</h1>
+            <p className="mt-0.5 text-sm text-zinc-500">
+              {new Intl.DateTimeFormat('en-PH', {
+                timeZone: PH_TIMEZONE,
+                weekday: 'long',
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+              }).format(new Date())}
+            </p>
+            <OnDutyToday
+              today={today}
+              allStaff={allStaff}
+              currentDuty={dutyRoster.map((d) => ({
+                userId: d.userId,
+                name: d.name ?? 'Unknown',
+              }))}
+              canEdit={canEditDuty}
+            />
           </div>
-        </Suspense>
 
-        <div className="flex items-center gap-2 rounded-lg border-l border-zinc-200 bg-blue-50/60 px-4 py-3 pl-6 dark:border-zinc-700 dark:bg-blue-950/10">
-          {!isToday && (
-            <Link
-              href="/admin"
-              className="text-xs text-blue-600 underline-offset-2 hover:underline dark:text-blue-400"
+          <div className="flex items-center gap-2">
+            {!isToday && (
+              <Link
+                href="/admin"
+                className="text-xs text-blue-600 underline-offset-2 hover:underline dark:text-blue-400"
+              >
+                Today
+              </Link>
+            )}
+            <DateFilter date={selectedDate} />
+            <a
+              href="/admin/bookings/new"
+              className="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600"
             >
-              Today
-            </Link>
-          )}
-          <DateFilter date={selectedDate} />
-          <a
-            href="/admin/bookings/new"
-            className="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600"
-          >
-            + New Booking
-          </a>
+              + New Booking
+            </a>
+          </div>
         </div>
+
+        {/* Open slots: one slim strip */}
+        <Suspense fallback={<Skeleton className="h-10" />}>
+          <AvailableSlots />
+        </Suspense>
       </div>
 
       {/* Bookings for the selected date, with the snapshot cards beside them on wide screens */}

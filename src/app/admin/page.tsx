@@ -5,7 +5,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { activityLog, dailyDuty, users } from '@/db/schema';
 import { hasModule, requireModule } from '@/lib/permissions';
-import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
+import { PH_TIMEZONE, phDateStr, validDateParam } from '@/lib/timezone';
 import ActivityLogTable from './_components/ActivityLogTable';
 import AdvanceBookings from './_components/AdvanceBookings';
 import AvailableSlots from './_components/AvailableSlots';
@@ -77,7 +77,7 @@ export default async function AdminDashboard({ searchParams }: Props) {
   const isAdmin = session?.user?.role === 'admin';
   const today = phDateStr();
   const { date: dateParam } = await searchParams;
-  const selectedDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : today;
+  const selectedDate = validDateParam(dateParam) ?? today;
   const isToday = selectedDate === today;
   const canEditDuty = await hasModule('duty');
 

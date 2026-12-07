@@ -4,7 +4,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { dailyDuty, users } from '@/db/schema';
 import { requireModule } from '@/lib/permissions';
-import { phMonthStr } from '@/lib/timezone';
+import { phMonthStr, validMonthParam } from '@/lib/timezone';
 import MonthFilter from '../../bookings/_components/MonthFilter';
 import AddDutyEntryForm from '../_components/AddDutyEntryForm';
 import DutyHistoryEntryRow from '../_components/DutyHistoryEntryRow';
@@ -29,7 +29,7 @@ export default async function DutyHistoryPage({ searchParams }: Props) {
   const isAdmin = session?.user?.role === 'admin';
 
   const { month: monthParam } = await searchParams;
-  const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : phMonthStr();
+  const month = validMonthParam(monthParam) ?? phMonthStr();
   const monthStart = `${month}-01`;
   const monthEnd = `${nextMonthStr(month)}-01`;
 

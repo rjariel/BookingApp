@@ -63,3 +63,27 @@ export const fmtPhDateTime = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+
+/**
+ * A "YYYY-MM-DD" URL param if it is a real calendar date in a sane year range,
+ * else null. Guards pages against half-typed dates (e.g. "0006-12-07" from a
+ * date input firing on each keystroke), which crash the date queries.
+ */
+export function validDateParam(value: string | undefined): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split('-').map(Number) as [number, number, number];
+  if (y < MIN_YEAR || y > MAX_YEAR) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return value;
+}
+
+/** A "YYYY-MM" URL param if it is a real month in a sane year range, else null. */
+export function validMonthParam(value: string | undefined): string | null {
+  if (!value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  const y = Number(value.slice(0, 4));
+  return y >= MIN_YEAR && y <= MAX_YEAR ? value : null;
+}

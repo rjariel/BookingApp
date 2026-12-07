@@ -4,7 +4,7 @@ import { auth } from '@/auth';
 import { db } from '@/db';
 import { bookings, clients, packages } from '@/db/schema';
 import { requireModule } from '@/lib/permissions';
-import { fmtPhTime, PH_TIMEZONE, phMonthBounds, phMonthStr } from '@/lib/timezone';
+import { fmtPhTime, PH_TIMEZONE, phMonthBounds, phMonthStr, validMonthParam } from '@/lib/timezone';
 import AdvanceBookingPill from './_components/AdvanceBookingPill';
 import ClearMonthButton from './_components/ClearMonthButton';
 import MonthFilter from './_components/MonthFilter';
@@ -22,7 +22,7 @@ export default async function BookingsPage({ searchParams }: Props) {
   const isAdmin = session?.user?.role === 'admin';
 
   const { month: monthParam } = await searchParams;
-  const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : phMonthStr();
+  const month = validMonthParam(monthParam) ?? phMonthStr();
   const { start, end } = phMonthBounds(month);
 
   const rows = await db

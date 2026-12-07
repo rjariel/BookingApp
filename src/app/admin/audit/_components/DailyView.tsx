@@ -493,10 +493,8 @@ function BookingPaymentList({
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className={`font-medium ${toneFor(b.amount, TONE.total)}`}>{fmt(b.amount)}</p>
-                {Math.abs(b.amount - b.bookingTotal) >= 0.01 && (
-                  <p className="text-xs text-zinc-500">of {fmt(b.bookingTotal)} total</p>
-                )}
+                <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
+                <BalanceNote booking={b} />
               </div>
             </li>
           ))}
@@ -508,6 +506,20 @@ function BookingPaymentList({
       )}
     </section>
   );
+}
+
+/** What a partial payment left: the balance as of that day, or that it settled one. */
+function BalanceNote({ booking: b }: { booking: AuditDay['bookingPayments'][number] }) {
+  if (Math.abs(b.amount - b.bookingTotal) < 0.01) return null;
+  if (b.balanceAfter >= 0.01) {
+    return (
+      <p className="text-xs text-amber-700 dark:text-amber-400/90">{fmt(b.balanceAfter)} balance</p>
+    );
+  }
+  if (b.paidBefore >= 0.01) {
+    return <p className="text-xs text-zinc-500">final payment of {fmt(b.bookingTotal)}</p>;
+  }
+  return null;
 }
 
 function ExpenseList({ title, items }: { title: string; items: AuditDay['expenseItems'] }) {

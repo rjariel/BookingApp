@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
 import { bookingPayments, bookings, clients, packages, paymentModes, users } from '@/db/schema';
@@ -181,6 +181,10 @@ export interface DayBookingPayment {
   modes: string[];
   /** The booking's full price (package + add-ons). */
   bookingTotal: number;
+  /** Paid on earlier days. */
+  paidBefore: number;
+  /** Still owed at the end of this day (total − everything paid up to it). */
+  balanceAfter: number;
 }
 
 /**
@@ -220,10 +224,36 @@ export async function loadDailyBookingPayments(
     .groupBy(paidDay, bookings.id, clients.name, packages.name)
     .orderBy(sql`MIN(${bookingPayments.paidAt})`);
 
+  // Paid on each earlier day, per booking, so every row knows the balance as of
+  // its own day (stable: a later payment doesn't change a past day's figure).
+  const bookingIds = [...new Set(rows.map((r) => r.bookingId))];
+  const history =
+    bookingIds.length === 0
+      ? []
+      : await db
+          .select({
+            bookingId: bookingPayments.bookingId,
+            date: paidDay,
+            amount: sql<string>`SUM(${bookingPayments.amount})`,
+          })
+          .from(bookingPayments)
+          .where(
+            and(
+              inArray(bookingPayments.bookingId, bookingIds),
+              lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+            ),
+          )
+          .groupBy(bookingPayments.bookingId, paidDay);
+  const paidBeforeDay = (bookingId: string, day: string) =>
+    history
+      .filter((h) => h.bookingId === bookingId && h.date < day)
+      .reduce((sum, h) => sum + parseFloat(h.amount), 0);
+
   const byDay = new Map<string, DayBookingPayment[]>();
   for (const r of rows) {
     const amount = parseFloat(r.amount);
     if (Math.abs(amount) < 0.005) continue;
+    const paidBefore = paidBeforeDay(r.bookingId, r.date);
     const list = byDay.get(r.date) ?? [];
     list.push({
       date: r.date,
@@ -233,6 +263,8 @@ export async function loadDailyBookingPayments(
       amount,
       modes: r.modes,
       bookingTotal: parseFloat(r.bookingTotal),
+      paidBefore: round2(paidBefore),
+      balanceAfter: round2(parseFloat(r.bookingTotal) - paidBefore - amount),
     });
     byDay.set(r.date, list);
   }

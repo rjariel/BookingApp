@@ -134,14 +134,23 @@ export function fmtLastEod(summary: AuditSummary): string {
   return `${fmt(last.amount)} · ${day}`;
 }
 
-/** Totals strip for a period (month or week): net sales first, then the parts. */
-export function PeriodSummary({ title, summary }: { title: string; summary: AuditSummary }) {
+/** Totals strip for a period (month or week): net sales first (admins only), then the parts. */
+export function PeriodSummary({
+  title,
+  summary,
+  showNet,
+}: {
+  title: string;
+  summary: AuditSummary;
+  /** Net sales is admin-only. */
+  showNet: boolean;
+}) {
   return (
     <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/50">
       <p className="mb-3 text-xs font-medium uppercase tracking-wide text-zinc-500">{title}</p>
       <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
-        <SummaryStat label="Net sales" value={fmt(summary.net)} bold large />
-        <SummaryStat label="Income" value={fmt(summary.income)} />
+        {showNet && <SummaryStat label="Net sales" value={fmt(summary.net)} bold large />}
+        <SummaryStat label="Income" value={fmt(summary.income)} bold={!showNet} large={!showNet} />
         <SummaryStat label="Expenses" value={fmtExpenses(summary.expenses)} />
         <SummaryStat label="Last EOD" value={fmtLastEod(summary)} />
         <div>

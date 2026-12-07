@@ -7,9 +7,12 @@ import { AccountedBadge, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from 
 export function MonthlyView({
   months,
   onOpenMonth,
+  showNet,
 }: {
   months: AuditMonthSummary[] | null;
   onOpenMonth: (year: number, month: number) => void;
+  /** Net sales is admin-only. */
+  showNet: boolean;
 }) {
   if (!months) return <p className="text-sm text-zinc-400">Loading…</p>;
 
@@ -31,7 +34,7 @@ export function MonthlyView({
             <th className={th}>Opening cash</th>
             <th className={th}>Income</th>
             <th className={th}>Expenses</th>
-            <th className={th}>Net sales</th>
+            {showNet && <th className={th}>Net sales</th>}
             <th className={th}>Last EOD</th>
             <th className={th}>EOD vs expected</th>
             <th className={`${th} !text-left`}>Accounted</th>
@@ -57,9 +60,11 @@ export function MonthlyView({
               </td>
               <td className={td}>{fmt(m.summary.income)}</td>
               <td className={td}>{fmtExpenses(m.summary.expenses)}</td>
-              <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
-                {fmt(m.summary.net)}
-              </td>
+              {showNet && (
+                <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
+                  {fmt(m.summary.net)}
+                </td>
+              )}
               <td className={td}>{fmtLastEod(m.summary)}</td>
               <td className={td}>{issueFlag(m.summary.variance)}</td>
               <td className={`${td} !text-left`}>
@@ -74,9 +79,11 @@ export function MonthlyView({
             <td className={td} />
             <td className={td}>{fmt(year.income)}</td>
             <td className={td}>{fmtExpenses(year.expenses)}</td>
-            <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
-              {fmt(year.net)}
-            </td>
+            {showNet && (
+              <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
+                {fmt(year.net)}
+              </td>
+            )}
             <td className={td} />
             <td className={td} />
             <td className={td} />
@@ -85,8 +92,9 @@ export function MonthlyView({
       </table>
       <p className="mt-3 text-xs text-zinc-500">
         Opening cash is the physical cash counted in the studio on the 1st of each month (tracked
-        from December 2026), checked against the previous month's records. Net sales = Income (from
-        bookings) − Expenses. Click a month to see its days.
+        from December 2026), checked against the previous month's records.
+        {showNet && ' Net sales = Income (from bookings) − Expenses.'} Click a month to see its
+        days.
       </p>
     </div>
   );

@@ -13,9 +13,12 @@ import { AccountedBadge, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from 
 export function WeeklyView({
   calendar,
   onOpenWeek,
+  showNet,
 }: {
   calendar: MonthlyAuditCalendar;
   onOpenWeek: (date: string) => void;
+  /** Net sales is admin-only. */
+  showNet: boolean;
 }) {
   const rows = calendar.weeks.map((week) => {
     const first = week[0];
@@ -41,7 +44,7 @@ export function WeeklyView({
             <th className={th}>Week (Mon–Sun)</th>
             <th className={th}>Income</th>
             <th className={th}>Expenses</th>
-            <th className={th}>Net sales</th>
+            {showNet && <th className={th}>Net sales</th>}
             <th className={th}>Last EOD</th>
             <th className={th}>EOD vs expected</th>
             <th className={`${th} !text-left`}>Accounted</th>
@@ -64,9 +67,11 @@ export function WeeklyView({
               </td>
               <td className={td}>{fmt(r.summary.income)}</td>
               <td className={td}>{fmtExpenses(r.summary.expenses)}</td>
-              <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
-                {fmt(r.summary.net)}
-              </td>
+              {showNet && (
+                <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
+                  {fmt(r.summary.net)}
+                </td>
+              )}
               <td className={td}>{fmtLastEod(r.summary)}</td>
               <td className={td}>{issueFlag(r.summary.variance)}</td>
               <td className={`${td} !text-left`}>

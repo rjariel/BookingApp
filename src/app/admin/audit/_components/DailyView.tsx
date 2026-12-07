@@ -253,12 +253,15 @@ function DayDetail({
               tone={toneFor(d.nonCash, TONE.nonCash)}
               detail={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
             />
-            <SummaryRow
-              label="Net sales"
-              value={fmt(d.income - d.expenses)}
-              detail={d.expenses > 0 ? `after ${fmt(d.expenses)} expenses` : undefined}
-              strong
-            />
+            {/* Net sales is admin-only; staff see gross sales (Total paid). */}
+            {isAdmin && (
+              <SummaryRow
+                label="Net sales"
+                value={fmt(d.income - d.expenses)}
+                detail={d.expenses > 0 ? `after ${fmt(d.expenses)} expenses` : undefined}
+                strong
+              />
+            )}
           </div>
         </section>
 

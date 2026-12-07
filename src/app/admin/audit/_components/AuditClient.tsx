@@ -132,9 +132,10 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
           <AutoIcon className="mr-0.5" /> Total is every booking payment that day, auto-computed
           (cash, GCash and other methods); Cash is the part paid in cash; Non-cash is the rest
           (GCash, bank transfers). Expenses includes every Expenses-module entry (Shopee, salary,
-          utilities, etc.). Manual EOD is the cash amount staff report at closing. Net sales = Total
-          − Expenses. A day is <span className="text-red-500">flagged</span> when its Manual EOD
-          doesn't match the cash the records say should be in the drawer, and{' '}
+          utilities, etc.). Manual EOD is the cash amount staff report at closing.
+          {isAdmin && ' Net sales = Total − Expenses.'} A day is{' '}
+          <span className="text-red-500">flagged</span> when its Manual EOD doesn't match the cash
+          the records say should be in the drawer, and{' '}
           <span className="text-amber-600">missing EOD</span> when money moved but no report was
           filed.
         </p>
@@ -173,10 +174,14 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
                     setMonths(null);
                   }}
                 />
-                <PeriodSummary title={`${calendar.monthLabel} total`} summary={calendar.totals} />
+                <PeriodSummary
+                  title={`${calendar.monthLabel} total`}
+                  summary={calendar.totals}
+                  showNet={isAdmin}
+                />
               </div>
             )}
-            <MonthlyView months={months} onOpenMonth={openMonth} />
+            <MonthlyView months={months} onOpenMonth={openMonth} showNet={isAdmin} />
           </>
         ) : !calendar ? (
           <p className="text-sm text-zinc-400">Loading…</p>
@@ -190,7 +195,7 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
             isAdmin={isAdmin}
           />
         ) : (
-          <WeeklyView calendar={calendar} onOpenWeek={openWeek} />
+          <WeeklyView calendar={calendar} onOpenWeek={openWeek} showNet={isAdmin} />
         )}
       </div>
     </div>

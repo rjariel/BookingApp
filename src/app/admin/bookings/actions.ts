@@ -23,6 +23,7 @@ import { canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import {
+  addonsPaidAfterEdit,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
@@ -686,6 +687,7 @@ export async function updateBookingAddonsPayment(
       amountPaid: bookings.amountPaid,
       addonsAmountPaid: bookings.addonsAmountPaid,
       addonsPaymentModeId: bookings.addonsPaymentModeId,
+      notes: bookings.notes,
       startsAt: bookings.startsAt,
     })
     .from(bookings)
@@ -704,12 +706,10 @@ export async function updateBookingAddonsPayment(
   ]);
   const addonsTotal = addonRows.reduce((sum, r) => sum + parseFloat(r.unitPrice) * r.qty, 0);
 
-  if (raw.data.addonsAmountPaid > addonsTotal + 0.01) {
-    return {
-      ok: false,
-      error: `Add-ons amount paid can't exceed the add-ons total (₱${addonsTotal.toFixed(2)}).`,
-    };
-  }
+  // More than the add-ons cost is allowed once confirmed with a reason, same
+  // as the package payment (the form shows OverpaymentConfirm).
+  const overpayment = checkOverpayment(addonsTotal, raw.data.addonsAmountPaid, formData);
+  if (!overpayment.ok) return { ok: false, error: overpayment.error };
 
   // Guard against the confusing half-saved state where a payment method gets
   // recorded but the amount field was left at 0 — the "Payment method" label
@@ -745,6 +745,9 @@ export async function updateBookingAddonsPayment(
         addonsPaymentModeId: newAddonsModeId,
         amountPaid: String(newAmountPaid),
         paymentStatus,
+        ...(overpayment.noteLine && {
+          notes: appendNoteLine(booking.notes, overpayment.noteLine),
+        }),
       })
       .where(eq(bookings.id, id));
 
@@ -770,6 +773,7 @@ export async function updateBookingAddonsPayment(
       addonsAmountPaid: newAddonsAmountPaid,
       paymentStatus,
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
+      ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
     },
   });
 
@@ -852,6 +856,16 @@ export async function updateBookingAddons(id: string, formData: FormData): Promi
       const addonsTotal = addonCalcLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
       const amountTotal = calcBookingTotal(packagePrice, addonCalcLines);
 
+      // Old add-ons total, so a confirmed overpayment survives the edit.
+      const oldAddonRows = await tx
+        .select({ unitPrice: bookingAddons.unitPrice, qty: bookingAddons.qty })
+        .from(bookingAddons)
+        .where(eq(bookingAddons.bookingId, id));
+      const oldAddonsTotal = oldAddonRows.reduce(
+        (sum, r) => sum + parseFloat(r.unitPrice) * r.qty,
+        0,
+      );
+
       // Delete old booking_addons
       await tx.delete(bookingAddons).where(eq(bookingAddons.bookingId, id));
 
@@ -867,9 +881,9 @@ export async function updateBookingAddons(id: string, formData: FormData): Promi
         );
       }
 
-      // Update booking total. If the add-ons total shrank below what was already
-      // recorded as paid for add-ons, clamp it down and pull the combined
-      // amountPaid back in step — can't have "paid" more than the add-ons now cost.
+      // Update booking total. If add-ons were removed, take off what was paid
+      // for them and pull the combined amountPaid back in step, but keep any
+      // confirmed overpayment (see addonsPaidAfterEdit).
       const [currentBooking] = await tx
         .select({ amountPaid: bookings.amountPaid, addonsAmountPaid: bookings.addonsAmountPaid })
         .from(bookings)
@@ -878,7 +892,11 @@ export async function updateBookingAddons(id: string, formData: FormData): Promi
 
       const currentAmountPaid = parseFloat(currentBooking?.amountPaid ?? '0');
       const currentAddonsAmountPaid = parseFloat(currentBooking?.addonsAmountPaid ?? '0');
-      const newAddonsAmountPaid = Math.min(currentAddonsAmountPaid, addonsTotal);
+      const newAddonsAmountPaid = addonsPaidAfterEdit(
+        currentAddonsAmountPaid,
+        oldAddonsTotal,
+        addonsTotal,
+      );
       const newAmountPaid = currentAmountPaid + (newAddonsAmountPaid - currentAddonsAmountPaid);
 
       const newPaymentStatus =

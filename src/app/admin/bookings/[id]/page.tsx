@@ -398,10 +398,16 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                   className={`font-semibold ${
                     addonsBalance > 0
                       ? 'text-orange-600 dark:text-orange-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
+                      : addonsBalance <= -0.01
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
                   }`}
                 >
-                  {addonsBalance > 0 ? fmtMoney(String(addonsBalance)) : 'Fully paid'}
+                  {addonsBalance > 0
+                    ? fmtMoney(String(addonsBalance))
+                    : addonsBalance <= -0.01
+                      ? `Overpaid ${fmtMoney(String(-addonsBalance))} · ${fmtMoney(String(addonsAmountPaidNum))} paid`
+                      : 'Fully paid'}
                 </span>
               </div>
               <div className="flex items-center justify-between px-4 py-2.5">
@@ -420,6 +426,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               amountHelpText="New cumulative add-ons amount paid (₱) — separate from the deposit"
               amountTotal={String(addonsTotal)}
               amountPaid={String(addonsAmountPaidNum)}
+              confirmOverpayment
               paymentModeId={booking.addonsPaymentMode?.id ?? null}
               paymentModes={allPaymentModes}
               sessionDate={phDateStr(booking.startsAt)}

@@ -91,69 +91,74 @@ export default async function CashFlowPage() {
 
 // ── Admin View ─────────────────────────────────────────────────────────
 async function AdminView({ today }: { today: string; actorId: string }) {
-  // 1. Studio totals: a real opening balance (if set) + cash in/expenses/
-  // withdrawals from that date forward — not assumed ₱0 at the start of time.
-  const [settingsRow] = await db
-    .select({
-      openingBalance: storeSettings.openingBalance,
-      openingBalanceDate: storeSettings.openingBalanceDate,
-    })
-    .from(storeSettings)
-    .limit(1);
-
-  const openingBalance = parseFloat(settingsRow?.openingBalance ?? '0');
-  const openingBalanceDate = settingsRow?.openingBalanceDate ?? null;
-
-  const [incomeRow] = await db
-    .select({ total: sql<string>`coalesce(sum(amount), 0)` })
-    .from(cashIncome)
-    .where(openingBalanceDate ? gte(cashIncome.date, openingBalanceDate) : undefined);
-
-  const [expenseRow] = await db
-    .select({ total: sql<string>`coalesce(sum(amount), 0)` })
-    .from(expenses)
-    .where(openingBalanceDate ? gte(expenses.spentOn, openingBalanceDate) : undefined);
-
-  const [withdrawalRow] = await db
-    .select({ total: sql<string>`coalesce(sum(amount), 0)` })
-    .from(cashWithdrawals)
-    .where(openingBalanceDate ? gte(cashWithdrawals.date, openingBalanceDate) : undefined);
-
-  const totalIn = parseFloat(incomeRow?.total ?? '0');
-  const totalExpenses = parseFloat(expenseRow?.total ?? '0');
-  const totalWithdrawn = parseFloat(withdrawalRow?.total ?? '0');
-  const studioBalance = openingBalance + totalIn - totalExpenses - totalWithdrawn;
-
-  // 2. Today's numbers
-  const [todayIncomeRow] = await db
-    .select({ total: sql<string>`coalesce(sum(amount), 0)` })
-    .from(cashIncome)
-    .where(eq(cashIncome.date, today));
-
-  const [todayExpRow] = await db
-    .select({ total: sql<string>`coalesce(sum(amount), 0)` })
-    .from(expenses)
-    .where(eq(expenses.spentOn, today));
-
-  const todayIn = parseFloat(todayIncomeRow?.total ?? '0');
-  const todayOut = parseFloat(todayExpRow?.total ?? '0');
-  const todayNet = todayIn - todayOut;
-
-  // 2b. Booking income for today — an independent, system-derived cross-check
-  // against the manually-reported `todayIn` above: every booking payment
-  // collected today (deposits for future dates, and balances or add-ons for
-  // today's sessions), from the payment ledger.
+  // Every query on this page is independent of the others (only the three
+  // all-time totals wait for the opening-balance date), so they all run in one
+  // parallel batch. Run one after another, each is a full DB round trip.
   const tomorrow = phDateStr(new Date(new Date(`${today}T00:00:00+08:00`).getTime() + 86_400_000));
-  const todayBookingIncome = (await loadDailyPayments(today, tomorrow)).get(today)?.total ?? 0;
-  const bookingIncomeVariance = todayIn - todayBookingIncome;
-
-  // 2c. Daily booking income, cash vs. total — last 60 days. Bucketed by the
-  // day each payment was collected (the booking payment ledger), not the
-  // booking's event date — so an advance booking's deposit shows up on the
-  // day it was paid and a balance paid at the shoot on the shoot day.
   const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000);
 
-  const [dailyTotals, dailyReportRows, dailyExpenseRows] = await Promise.all([
+  const [
+    studioTotals,
+    [todayIncomeRow],
+    [todayExpRow],
+    dailyTotals,
+    dailyReportRows,
+    dailyExpenseRows,
+    reports,
+    dailyRevenue,
+    withdrawals,
+    incomeEntries,
+    activeStaff,
+    advanceRows,
+    incomeSources,
+  ] = await Promise.all([
+    // 1. Studio totals: a real opening balance (if set) + cash in/expenses/
+    // withdrawals from that date forward — not assumed ₱0 at the start of time.
+    db
+      .select({
+        openingBalance: storeSettings.openingBalance,
+        openingBalanceDate: storeSettings.openingBalanceDate,
+      })
+      .from(storeSettings)
+      .limit(1)
+      .then(async ([settingsRow]) => {
+        const openingBalanceDate = settingsRow?.openingBalanceDate ?? null;
+        const [[incomeRow], [expenseRow], [withdrawalRow]] = await Promise.all([
+          db
+            .select({ total: sql<string>`coalesce(sum(amount), 0)` })
+            .from(cashIncome)
+            .where(openingBalanceDate ? gte(cashIncome.date, openingBalanceDate) : undefined),
+          db
+            .select({ total: sql<string>`coalesce(sum(amount), 0)` })
+            .from(expenses)
+            .where(openingBalanceDate ? gte(expenses.spentOn, openingBalanceDate) : undefined),
+          db
+            .select({ total: sql<string>`coalesce(sum(amount), 0)` })
+            .from(cashWithdrawals)
+            .where(openingBalanceDate ? gte(cashWithdrawals.date, openingBalanceDate) : undefined),
+        ]);
+        return {
+          openingBalanceRaw: settingsRow?.openingBalance ?? '0',
+          openingBalance: parseFloat(settingsRow?.openingBalance ?? '0'),
+          openingBalanceDate,
+          totalIn: parseFloat(incomeRow?.total ?? '0'),
+          totalExpenses: parseFloat(expenseRow?.total ?? '0'),
+          totalWithdrawn: parseFloat(withdrawalRow?.total ?? '0'),
+        };
+      }),
+    // 2. Today's numbers
+    db
+      .select({ total: sql<string>`coalesce(sum(amount), 0)` })
+      .from(cashIncome)
+      .where(eq(cashIncome.date, today)),
+    db
+      .select({ total: sql<string>`coalesce(sum(amount), 0)` })
+      .from(expenses)
+      .where(eq(expenses.spentOn, today)),
+    // 2c. Daily booking income, cash vs. total — last 60 days (includes today).
+    // Bucketed by the day each payment was collected (the booking payment
+    // ledger), not the booking's event date — so an advance booking's deposit
+    // shows up on the day it was paid and a balance paid at the shoot on the shoot day.
     loadDailyPayments(phDateStr(sixtyDaysAgo), tomorrow),
     db
       .select({
@@ -169,7 +174,103 @@ async function AdminView({ today }: { today: string; actorId: string }) {
       .select({ date: expenses.spentOn, amount: expenses.amount })
       .from(expenses)
       .where(gte(expenses.spentOn, phDateStr(sixtyDaysAgo))),
+    // 3. All staff EOD reports (latest 200) with staff name
+    db
+      .select({
+        id: cashReports.id,
+        date: cashReports.date,
+        staffName: users.name,
+        staffEmail: users.email,
+        amountReported: cashReports.amountReported,
+        notes: cashReports.notes,
+        createdAt: cashReports.createdAt,
+      })
+      .from(cashReports)
+      .innerJoin(users, eq(cashReports.staffId, users.id))
+      .orderBy(desc(cashReports.date), desc(cashReports.createdAt))
+      .limit(200),
+    // 4. Manually logged income per date (to compute "expected" per EOD report)
+    db
+      .select({
+        date: cashIncome.date,
+        total: sql<string>`coalesce(sum(${cashIncome.amount}), 0)`,
+      })
+      .from(cashIncome)
+      .groupBy(cashIncome.date),
+    // 5. Withdrawals
+    db
+      .select({
+        id: cashWithdrawals.id,
+        date: cashWithdrawals.date,
+        amount: cashWithdrawals.amount,
+        reason: cashWithdrawals.reason,
+        notes: cashWithdrawals.notes,
+        withdrawnByName: users.name,
+        withdrawnByEmail: users.email,
+      })
+      .from(cashWithdrawals)
+      .leftJoin(users, eq(cashWithdrawals.withdrawnBy, users.id))
+      .orderBy(desc(cashWithdrawals.date), desc(cashWithdrawals.createdAt))
+      .limit(100),
+    // 6. Income log
+    db
+      .select({
+        id: cashIncome.id,
+        date: cashIncome.date,
+        amount: cashIncome.amount,
+        source: cashIncome.source,
+        notes: cashIncome.notes,
+        recordedByName: users.name,
+        recordedByEmail: users.email,
+      })
+      .from(cashIncome)
+      .leftJoin(users, eq(cashIncome.recordedBy, users.id))
+      .orderBy(desc(cashIncome.date), desc(cashIncome.createdAt))
+      .limit(100),
+    // 7. Staff cash advances — all-time, for accurate outstanding balances
+    db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(and(eq(users.active, true), ne(users.role, 'client')))
+      .orderBy(users.name),
+    db
+      .select({
+        id: cashAdvances.id,
+        date: cashAdvances.date,
+        staffId: cashAdvances.staffId,
+        staffName: users.name,
+        staffEmail: users.email,
+        type: cashAdvances.type,
+        amount: cashAdvances.amount,
+        reason: cashAdvances.reason,
+        notes: cashAdvances.notes,
+      })
+      .from(cashAdvances)
+      .innerJoin(users, eq(cashAdvances.staffId, users.id))
+      .orderBy(desc(cashAdvances.date), desc(cashAdvances.createdAt)),
+    // Source picker for the "Record cash income" form
+    listIncomeSources(today),
   ]);
+
+  const {
+    openingBalanceRaw,
+    openingBalance,
+    openingBalanceDate,
+    totalIn,
+    totalExpenses,
+    totalWithdrawn,
+  } = studioTotals;
+  const studioBalance = openingBalance + totalIn - totalExpenses - totalWithdrawn;
+
+  const todayIn = parseFloat(todayIncomeRow?.total ?? '0');
+  const todayOut = parseFloat(todayExpRow?.total ?? '0');
+  const todayNet = todayIn - todayOut;
+
+  // 2b. Booking income for today — an independent, system-derived cross-check
+  // against the manually-reported `todayIn` above: every booking payment
+  // collected today (from the same 60-day ledger load).
+  const todayBookingIncome = dailyTotals.get(today)?.total ?? 0;
+  const bookingIncomeVariance = todayIn - todayBookingIncome;
 
   const dailyNotes = new Map<string, string[]>();
   const dailyReported = new Map<string, number>();
@@ -222,88 +323,7 @@ async function AdminView({ today }: { today: string; actorId: string }) {
     { cash: 0, total: 0, expenses: 0, reported: 0 },
   );
 
-  // 3. All staff EOD reports (last 90 days) with staff name
-  const reports = await db
-    .select({
-      id: cashReports.id,
-      date: cashReports.date,
-      staffName: users.name,
-      staffEmail: users.email,
-      amountReported: cashReports.amountReported,
-      notes: cashReports.notes,
-      createdAt: cashReports.createdAt,
-    })
-    .from(cashReports)
-    .innerJoin(users, eq(cashReports.staffId, users.id))
-    .orderBy(desc(cashReports.date), desc(cashReports.createdAt))
-    .limit(200);
-
-  // 4. Manually logged income per date (to compute "expected" per EOD report)
-  const dailyRevenue = await db
-    .select({
-      date: cashIncome.date,
-      total: sql<string>`coalesce(sum(${cashIncome.amount}), 0)`,
-    })
-    .from(cashIncome)
-    .groupBy(cashIncome.date);
-
   const revenueByDate = new Map(dailyRevenue.map((r) => [r.date, parseFloat(r.total)]));
-
-  // 5. Withdrawals
-  const withdrawals = await db
-    .select({
-      id: cashWithdrawals.id,
-      date: cashWithdrawals.date,
-      amount: cashWithdrawals.amount,
-      reason: cashWithdrawals.reason,
-      notes: cashWithdrawals.notes,
-      withdrawnByName: users.name,
-      withdrawnByEmail: users.email,
-    })
-    .from(cashWithdrawals)
-    .leftJoin(users, eq(cashWithdrawals.withdrawnBy, users.id))
-    .orderBy(desc(cashWithdrawals.date), desc(cashWithdrawals.createdAt))
-    .limit(100);
-
-  // 6. Income log
-  const incomeEntries = await db
-    .select({
-      id: cashIncome.id,
-      date: cashIncome.date,
-      amount: cashIncome.amount,
-      source: cashIncome.source,
-      notes: cashIncome.notes,
-      recordedByName: users.name,
-      recordedByEmail: users.email,
-    })
-    .from(cashIncome)
-    .leftJoin(users, eq(cashIncome.recordedBy, users.id))
-    .orderBy(desc(cashIncome.date), desc(cashIncome.createdAt))
-    .limit(100);
-
-  // 7. Staff cash advances — all-time, for accurate outstanding balances
-  const [activeStaff, advanceRows] = await Promise.all([
-    db
-      .select({ id: users.id, name: users.name, email: users.email })
-      .from(users)
-      .where(and(eq(users.active, true), ne(users.role, 'client')))
-      .orderBy(users.name),
-    db
-      .select({
-        id: cashAdvances.id,
-        date: cashAdvances.date,
-        staffId: cashAdvances.staffId,
-        staffName: users.name,
-        staffEmail: users.email,
-        type: cashAdvances.type,
-        amount: cashAdvances.amount,
-        reason: cashAdvances.reason,
-        notes: cashAdvances.notes,
-      })
-      .from(cashAdvances)
-      .innerJoin(users, eq(cashAdvances.staffId, users.id))
-      .orderBy(desc(cashAdvances.date), desc(cashAdvances.createdAt)),
-  ]);
 
   const advanceBalances = new Map<string, { name: string; advanced: number; repaid: number }>();
   for (const row of advanceRows) {
@@ -352,10 +372,7 @@ async function AdminView({ today }: { today: string; actorId: string }) {
           />
         </div>
         <div className="mt-2">
-          <OpeningBalanceForm
-            currentAmount={settingsRow?.openingBalance ?? '0'}
-            currentDate={openingBalanceDate}
-          />
+          <OpeningBalanceForm currentAmount={openingBalanceRaw} currentDate={openingBalanceDate} />
         </div>
       </div>
 
@@ -492,7 +509,7 @@ async function AdminView({ today }: { today: string; actorId: string }) {
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
             Record cash income
           </h2>
-          <IncomeForm defaultDate={today} initialSources={await listIncomeSources(today)} />
+          <IncomeForm defaultDate={today} initialSources={incomeSources} />
         </section>
         <section>
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
@@ -746,30 +763,32 @@ async function StaffView({
   staffId: string;
   staffName: string;
 }) {
-  // Their EOD reports
-  const reports = await db
-    .select({
-      id: cashReports.id,
-      date: cashReports.date,
-      amountReported: cashReports.amountReported,
-      notes: cashReports.notes,
-    })
-    .from(cashReports)
-    .where(eq(cashReports.staffId, staffId))
-    .orderBy(desc(cashReports.date))
-    .limit(60);
-
-  // Their manually logged income, bucketed by day
-  const dailyRevenue = await db
-    .select({
-      date: cashIncome.date,
-      cashIn: sql<string>`coalesce(sum(${cashIncome.amount}), 0)`,
-    })
-    .from(cashIncome)
-    .where(eq(cashIncome.recordedBy, staffId))
-    .groupBy(cashIncome.date)
-    .orderBy(desc(cashIncome.date))
-    .limit(60);
+  // Their EOD reports, their manually logged income by day, and the income-source
+  // picker — independent, so fetched in parallel.
+  const [reports, dailyRevenue, incomeSources] = await Promise.all([
+    db
+      .select({
+        id: cashReports.id,
+        date: cashReports.date,
+        amountReported: cashReports.amountReported,
+        notes: cashReports.notes,
+      })
+      .from(cashReports)
+      .where(eq(cashReports.staffId, staffId))
+      .orderBy(desc(cashReports.date))
+      .limit(60),
+    db
+      .select({
+        date: cashIncome.date,
+        cashIn: sql<string>`coalesce(sum(${cashIncome.amount}), 0)`,
+      })
+      .from(cashIncome)
+      .where(eq(cashIncome.recordedBy, staffId))
+      .groupBy(cashIncome.date)
+      .orderBy(desc(cashIncome.date))
+      .limit(60),
+    listIncomeSources(today),
+  ]);
 
   const revenueByDate = new Map(dailyRevenue.map((r) => [r.date, parseFloat(r.cashIn)]));
 
@@ -793,7 +812,7 @@ async function StaffView({
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
             Record cash income
           </h2>
-          <IncomeForm defaultDate={today} initialSources={await listIncomeSources(today)} />
+          <IncomeForm defaultDate={today} initialSources={incomeSources} />
         </section>
 
         <section className="rounded-lg border border-zinc-200 bg-rose-50/60 p-5 dark:border-zinc-800 dark:bg-rose-950/10">

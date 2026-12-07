@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { db } from '@/db';
 import { storeSettings } from '@/db/schema';
 
@@ -32,7 +33,8 @@ export async function getStoreHours(): Promise<StoreHours> {
   }
 }
 
-export async function getStudioProfile(): Promise<StudioProfile> {
+// Cached per request: the admin layout and pages can both ask for it.
+export const getStudioProfile = cache(async (): Promise<StudioProfile> => {
   try {
     const [row] = await db.select().from(storeSettings).limit(1);
     if (!row) return { studioName: 'My Studio', logoUrl: null };
@@ -40,4 +42,4 @@ export async function getStudioProfile(): Promise<StudioProfile> {
   } catch {
     return { studioName: 'My Studio', logoUrl: null };
   }
-}
+});

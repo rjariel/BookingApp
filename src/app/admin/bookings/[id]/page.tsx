@@ -88,33 +88,39 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   // Add-ons stay editable on completed bookings for everyone (bought at the shop after the session).
   const canEditAddons = canEditBookingAddons(booking.status);
 
-  const [rebookedInto] =
+  // Everything below depends only on the booking id, so fetch it in one parallel batch
+  // instead of one query after another (each sequential query is a full DB round trip).
+  const [
+    [rebookedInto],
+    [rebookedFrom],
+    allPaymentModes,
+    payments,
+    addonRows,
+    _itemRows,
+    allAddons,
+    allActivePackages,
+  ] = await Promise.all([
     booking.status === 'rebooked'
-      ? await db
+      ? db
           .select({ id: bookings.id })
           .from(bookings)
           .where(eq(bookings.rebookedFromId, id))
           .limit(1)
-      : [];
-
-  const [rebookedFrom] = booking.rebookedFromId
-    ? await db
-        .select({ id: bookings.id })
-        .from(bookings)
-        .where(eq(bookings.id, booking.rebookedFromId))
-        .limit(1)
-    : [];
-
-  // Fetch all active payment modes for the record-payment form
-  const allPaymentModes = await db
-    .select({ id: paymentModes.id, name: paymentModes.name })
-    .from(paymentModes)
-    .where(eq(paymentModes.active, true));
-
-  const payments = await loadBookingPayments(id);
-
-  const [addonRows, _itemRows, allAddons] = await Promise.all([
-    // Fetch booking add-ons
+      : Promise.resolve([] as { id: string }[]),
+    booking.rebookedFromId
+      ? db
+          .select({ id: bookings.id })
+          .from(bookings)
+          .where(eq(bookings.id, booking.rebookedFromId))
+          .limit(1)
+      : Promise.resolve([] as { id: string }[]),
+    // All active payment modes for the record-payment form
+    db
+      .select({ id: paymentModes.id, name: paymentModes.name })
+      .from(paymentModes)
+      .where(eq(paymentModes.active, true)),
+    loadBookingPayments(id),
+    // Booking add-ons
     db
       .select({
         id: bookingAddons.id,
@@ -126,7 +132,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .from(bookingAddons)
       .leftJoin(addons, eq(bookingAddons.addonId, addons.id))
       .where(eq(bookingAddons.bookingId, id)),
-    // Fetch booking items
+    // Booking items
     db
       .select({
         id: bookingItems.id,
@@ -142,14 +148,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .from(addons)
       .where(eq(addons.active, true))
       .orderBy(asc(addons.name)),
+    // All active packages for the package editor
+    db
+      .select({ id: packages.id, name: packages.name, price: packages.price })
+      .from(packages)
+      .where(eq(packages.active, true))
+      .orderBy(asc(packages.name)),
   ]);
-
-  // Fetch all active packages for the package editor
-  const allActivePackages = await db
-    .select({ id: packages.id, name: packages.name, price: packages.price })
-    .from(packages)
-    .where(eq(packages.active, true))
-    .orderBy(asc(packages.name));
 
   const fmt = fmtPhDateTime;
 

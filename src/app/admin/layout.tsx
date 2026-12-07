@@ -47,12 +47,12 @@ const SETTINGS_ITEMS: NavItem[] = [
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await getSessionWithModules();
+  // Independent lookups — fetch together rather than one after the other.
+  const [ctx, studio] = await Promise.all([getSessionWithModules(), getStudioProfile()]);
   if (!ctx) redirect('/login');
 
   const { user, modules } = ctx;
   const isAdmin = user.role === 'admin';
-  const studio = await getStudioProfile();
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,

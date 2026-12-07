@@ -3,7 +3,6 @@
 import { useActionState, useState } from 'react';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
-import OverpaymentConfirm from './OverpaymentConfirm';
 
 type PaymentMode = { id: string; name: string };
 
@@ -19,8 +18,6 @@ type Props = {
   amountFieldName?: string;
   modeFieldName?: string;
   amountHelpText?: string;
-  /** Ask staff to confirm (with a reason) when the amount exceeds the total. */
-  confirmOverpayment?: boolean;
   /** The session's date ("YYYY-MM-DD", PH), used to default "Date paid". */
   sessionDate: string;
 };
@@ -44,7 +41,6 @@ export default function RecordPaymentForm({
   amountFieldName = 'amountPaid',
   modeFieldName = 'paymentModeId',
   amountHelpText = 'New cumulative total paid (₱) — enter full amount collected so far',
-  confirmOverpayment = false,
   sessionDate,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -136,10 +132,6 @@ export default function RecordPaymentForm({
             className={inputCls}
           />
         </label>
-
-        {confirmOverpayment && (
-          <OverpaymentConfirm total={parseFloat(amountTotal)} paid={parseFloat(amount) || 0} />
-        )}
 
         <label className="block">
           <span className="block text-xs font-medium text-zinc-500 mb-1">Payment method</span>

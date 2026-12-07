@@ -374,7 +374,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountFieldName="amountPaid"
             modeFieldName="paymentModeId"
             amountHelpText="New cumulative package amount paid (₱) — deposit only, not add-ons"
-            confirmOverpayment
             amountTotal={String(packageTotal)}
             amountPaid={String(packageAmountPaid)}
             paymentModeId={booking.paymentMode?.id ?? null}

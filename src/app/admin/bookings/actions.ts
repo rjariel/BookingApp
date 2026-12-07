@@ -607,8 +607,9 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
 
   const combinedPaid = packagePaid + addonsAmountPaid;
   const paymentStatus = combinedPaid <= 0 ? 'unpaid' : combinedPaid >= total ? 'paid' : 'partial';
-  const overpayment = checkOverpayment(total, combinedPaid, formData);
-  if (!overpayment.ok) return { ok: false, error: overpayment.error };
+  // No upper limit: paying more than the total saves as entered and shows as
+  // overpaid on the booking and in the audit.
+  const overpaidBy = overpaidAmount(total, combinedPaid);
 
   const newModeId = packagePaid > 0 ? raw.data.paymentModeId || null : null;
 
@@ -618,9 +619,6 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       .set({
         amountPaid: String(combinedPaid),
         paymentStatus,
-        ...(overpayment.noteLine && {
-          notes: appendNoteLine(booking.notes, overpayment.noteLine),
-        }),
         // Defense in depth: never persist a payment method against a zero
         // package payment, even if the guard above is ever bypassed.
         paymentModeId: newModeId,
@@ -649,7 +647,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       amountPaid: combinedPaid,
       paymentStatus,
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
-      ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+      ...(overpaidBy > 0 && { overpaidBy }),
     },
   });
 

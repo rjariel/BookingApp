@@ -10,6 +10,8 @@ type PackageOption = {
   price: string;
   durationMin: number;
   details: string | null;
+  /** Sample photo (`/package-image/…`), or null when the package has none. */
+  imageUrl: string | null;
 };
 
 type Props = {
@@ -196,8 +198,17 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 value={p.id}
                 checked={packageId === p.id}
                 onChange={() => setPackageId(p.id)}
-                className="mt-1 size-4 accent-zinc-900 dark:accent-zinc-100"
+                className="mt-1 size-4 shrink-0 accent-zinc-900 dark:accent-zinc-100"
               />
+              {p.imageUrl && packageId !== p.id && (
+                // biome-ignore lint/performance/noImgElement: served by our own image route
+                <img
+                  src={p.imageUrl}
+                  alt=""
+                  loading="lazy"
+                  className="size-16 shrink-0 rounded-lg object-cover sm:size-20"
+                />
+              )}
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="font-medium">{p.name}</span>
@@ -210,6 +221,14 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   <span className="mt-1 block whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-400">
                     {p.details}
                   </span>
+                )}
+                {p.imageUrl && packageId === p.id && (
+                  // biome-ignore lint/performance/noImgElement: served by our own image route
+                  <img
+                    src={p.imageUrl}
+                    alt={`Sample photo of the ${p.name} package`}
+                    className="mt-3 aspect-[4/3] w-full rounded-lg object-cover"
+                  />
                 )}
               </span>
             </label>

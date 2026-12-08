@@ -162,6 +162,13 @@
       "when": 1796694016922,
       "tag": "0022_cool_energizer",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796708179764,
+      "tag": "0023_thin_barracuda",
+      "breakpoints": true
     }
   ]
 }

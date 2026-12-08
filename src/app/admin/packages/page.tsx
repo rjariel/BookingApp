@@ -1,9 +1,9 @@
-import { asc } from 'drizzle-orm';
+import { asc, eq, getTableColumns } from 'drizzle-orm';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { packages } from '@/db/schema';
-import { requireAdmin } from '@/lib/auth-utils';
+import { packageImages, packages } from '@/db/schema';
+import { isAdmin } from '@/lib/auth-utils';
+import { packageImageUrl } from '@/lib/package-image';
 import { requireModule } from '@/lib/permissions';
 
 export const metadata = { title: 'Packages — BookingApp' };
@@ -17,32 +17,37 @@ function formatDuration(minutes: number): string {
 }
 
 export default async function PackagesPage() {
+  // Staff with the packages module get a read-only list (plus sample images).
   await requireModule('packages');
-  try {
-    await requireAdmin();
-  } catch (err) {
-    console.error('Package page auth error:', err);
-    redirect('/admin');
-  }
+  const admin = await isAdmin();
 
-  const items = await db.select().from(packages).orderBy(asc(packages.name));
+  const items = await db
+    .select({ ...getTableColumns(packages), imageUpdatedAt: packageImages.updatedAt })
+    .from(packages)
+    .leftJoin(packageImages, eq(packageImages.packageId, packages.id))
+    .orderBy(asc(packages.name));
 
   return (
     <div className="p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Packages</h1>
-        <Link
-          href="/admin/packages/new"
-          className="rounded-md bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-        >
-          + New package
-        </Link>
+        {admin && (
+          <Link
+            href="/admin/packages/new"
+            className="rounded-md bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+          >
+            + New package
+          </Link>
+        )}
       </div>
 
       <div className="mt-6 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-200 bg-zinc-50 text-left dark:border-zinc-800 dark:bg-zinc-900">
+              <th className="w-16 px-4 py-3">
+                <span className="sr-only">Sample image</span>
+              </th>
               <th className="px-4 py-3 font-medium text-zinc-600 dark:text-zinc-400">Name</th>
               <th className="px-4 py-3 font-medium text-zinc-600 dark:text-zinc-400">Price</th>
               <th className="px-4 py-3 font-medium text-zinc-600 dark:text-zinc-400">Duration</th>
@@ -53,17 +58,35 @@ export default async function PackagesPage() {
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {items.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-sm text-zinc-400">
-                  No packages yet.{' '}
-                  <Link href="/admin/packages/new" className="underline">
-                    Add one
-                  </Link>
-                  .
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-zinc-400">
+                  No packages yet.
+                  {admin && (
+                    <>
+                      {' '}
+                      <Link href="/admin/packages/new" className="underline">
+                        Add one
+                      </Link>
+                      .
+                    </>
+                  )}
                 </td>
               </tr>
             )}
             {items.map((pkg) => (
               <tr key={pkg.id}>
+                <td className="px-4 py-2">
+                  {pkg.imageUpdatedAt ? (
+                    // biome-ignore lint/performance/noImgElement: served by our own image route
+                    <img
+                      src={packageImageUrl(pkg.id, pkg.imageUpdatedAt)}
+                      alt=""
+                      loading="lazy"
+                      className="size-10 rounded object-cover"
+                    />
+                  ) : (
+                    <div className="size-10 rounded border border-dashed border-zinc-300 dark:border-zinc-700" />
+                  )}
+                </td>
                 <td className="px-4 py-3 font-medium text-zinc-800 dark:text-zinc-200">
                   {pkg.name}
                   {pkg.details && (
@@ -92,7 +115,7 @@ export default async function PackagesPage() {
                     href={`/admin/packages/${pkg.id}`}
                     className="text-xs text-zinc-500 underline hover:text-zinc-800 dark:hover:text-zinc-200"
                   >
-                    Edit
+                    {admin ? 'Edit' : 'View'}
                   </Link>
                 </td>
               </tr>

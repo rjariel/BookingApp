@@ -152,6 +152,16 @@ export const packages = pgTable('packages', {
   ...timestamps,
 });
 
+// Sample photo shown for a package (JPEG data URL, shrunk in the browser before
+// upload). Its own table so ordinary package queries don't load the image.
+export const packageImages = pgTable('package_images', {
+  packageId: uuid('package_id')
+    .primaryKey()
+    .references(() => packages.id, { onDelete: 'cascade' }),
+  image: text('image').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const packageItems = pgTable('package_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   packageId: uuid('package_id')

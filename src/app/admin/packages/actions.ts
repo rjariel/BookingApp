@@ -4,9 +4,11 @@ import { and, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { db } from '@/db';
-import { addons, packageAddons, packageItems, packages } from '@/db/schema';
+import { addons, packageAddons, packageImages, packageItems, packages } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { requireAdmin } from '@/lib/auth-utils';
+import { getSessionUser, requireAdmin } from '@/lib/auth-utils';
+import { checkPackageImage } from '@/lib/package-image';
+import { hasModule } from '@/lib/permissions';
 
 const packageSchema = z.object({
   name: z.string().min(1, 'Name is required').max(200),
@@ -105,6 +107,69 @@ export async function updatePackage(id: string, formData: FormData): Promise<Act
     entityType: 'package',
     entityId: id,
     summary: { name, price, durationMin },
+  });
+
+  revalidatePath('/admin/packages');
+  revalidatePath(`/admin/packages/${id}`);
+  return { ok: true, data: undefined };
+}
+
+// ── Sample image (admin and staff with the packages module) ───────────
+
+/** Staff can't edit packages, but they can upload or remove the sample image. */
+async function requirePackagesModule(): Promise<string | null> {
+  const user = await getSessionUser();
+  if (!user?.id || !(await hasModule('packages'))) return null;
+  return user.id;
+}
+
+export async function setPackageImage(id: string, image: string): Promise<ActionResult> {
+  const actorId = await requirePackagesModule();
+  if (!actorId) return { ok: false, error: 'You don’t have access to packages.' };
+  if (!z.string().uuid().safeParse(id).success) return { ok: false, error: 'Package not found.' };
+
+  const check = checkPackageImage(image);
+  if (!check.ok) return { ok: false, error: check.error };
+
+  const [pkg] = await db
+    .select({ id: packages.id })
+    .from(packages)
+    .where(eq(packages.id, id))
+    .limit(1);
+  if (!pkg) return { ok: false, error: 'Package not found.' };
+
+  const now = new Date();
+  await db
+    .insert(packageImages)
+    .values({ packageId: id, image, updatedAt: now })
+    .onConflictDoUpdate({ target: packageImages.packageId, set: { image, updatedAt: now } });
+
+  await logActivity({
+    actorId,
+    action: 'update',
+    entityType: 'package',
+    entityId: id,
+    summary: { sampleImage: 'uploaded' },
+  });
+
+  revalidatePath('/admin/packages');
+  revalidatePath(`/admin/packages/${id}`);
+  return { ok: true, data: undefined };
+}
+
+export async function removePackageImage(id: string): Promise<ActionResult> {
+  const actorId = await requirePackagesModule();
+  if (!actorId) return { ok: false, error: 'You don’t have access to packages.' };
+  if (!z.string().uuid().safeParse(id).success) return { ok: false, error: 'Package not found.' };
+
+  await db.delete(packageImages).where(eq(packageImages.packageId, id));
+
+  await logActivity({
+    actorId,
+    action: 'update',
+    entityType: 'package',
+    entityId: id,
+    summary: { sampleImage: 'removed' },
   });
 
   revalidatePath('/admin/packages');

@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { compressImage } from '@/lib/compress-image';
 import { getStartTimes, type SubmittedBooking, submitOnlineBooking } from '../actions';
@@ -250,11 +251,13 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 </svg>
               </span>
               {p.imageUrl && packageId !== p.id && (
-                // biome-ignore lint/performance/noImgElement: served by our own image route
-                <img
+                // Resized by Next's image optimizer: a ~64–128px thumbnail,
+                // not the full photo.
+                <Image
                   src={p.imageUrl}
                   alt=""
-                  loading="lazy"
+                  width={56}
+                  height={56}
                   className="size-14 shrink-0 rounded-xl object-cover"
                 />
               )}
@@ -269,10 +272,12 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
                 </span>
                 {p.imageUrl && packageId === p.id && (
-                  // biome-ignore lint/performance/noImgElement: served by our own image route
-                  <img
+                  <Image
                     src={p.imageUrl}
                     alt={`Sample of the ${p.name} package`}
+                    width={800}
+                    height={600}
+                    sizes="(max-width: 640px) 100vw, 560px"
                     className="mt-2.5 aspect-[4/3] w-full rounded-xl object-cover"
                   />
                 )}

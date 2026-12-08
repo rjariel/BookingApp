@@ -35,19 +35,41 @@ jobs:
       - name: Build
         run: npm run build
 
+  # E2E needs a real test database and a seeded test admin. Until the repo
+  # secrets E2E_DATABASE_URL, TEST_ADMIN_EMAIL and TEST_ADMIN_PASSWORD are set,
+  # the job runs but skips its steps (it can't pass without a database: the
+  # server's health check never comes up). Run e2e locally against the dev
+  # database instead (see the handoff).
   e2e:
     runs-on: ubuntu-latest
     needs: verify
+    env:
+      E2E_DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
+      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
     steps:
+      - name: Skip notice
+        if: env.E2E_DATABASE_URL == ''
+        run: echo "::notice::E2E skipped — set the E2E_DATABASE_URL, TEST_ADMIN_EMAIL and TEST_ADMIN_PASSWORD repo secrets to enable it."
       - uses: actions/checkout@v4
+        if: env.E2E_DATABASE_URL != ''
       - uses: actions/setup-node@v4
+        if: env.E2E_DATABASE_URL != ''
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: env.E2E_DATABASE_URL != ''
       - name: Install Playwright (chromium)
+        if: env.E2E_DATABASE_URL != ''
         run: npx playwright install --with-deps chromium
       - name: Build
+        if: env.E2E_DATABASE_URL != ''
         run: npm run build
+        env:
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
       - name: E2E tests
+        if: env.E2E_DATABASE_URL != ''
         run: npm run test:e2e
+        env:
+          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}

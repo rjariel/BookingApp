@@ -226,7 +226,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   // biome-ignore lint/performance/noImgElement: served by our own image route
                   <img
                     src={p.imageUrl}
-                    alt={`Sample photo of the ${p.name} package`}
+                    alt={`Sample of the ${p.name} package`}
                     className="mt-3 aspect-[4/3] w-full rounded-lg object-cover"
                   />
                 )}

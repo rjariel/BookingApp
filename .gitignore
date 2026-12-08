@@ -48,3 +48,7 @@ next-env.d.ts
 
 # Local handoff notes: contain production data; repo is public
 handoff.md
+
+# Playwright run output
+/test-results/
+/playwright-report/

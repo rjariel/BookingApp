@@ -12,6 +12,7 @@ import AvailableSlots from './_components/AvailableSlots';
 import DateFilter from './_components/DateFilter';
 import LowStockList from './_components/LowStockList';
 import OnDutyToday from './_components/OnDutyToday';
+import ReceiptsToVerify from './_components/ReceiptsToVerify';
 import SnapshotBar from './_components/SnapshotBar';
 import TodaysBookings from './_components/TodaysBookings';
 
@@ -138,6 +139,9 @@ export default async function AdminDashboard({ searchParams }: Props) {
         {/* Open slots: one slim strip */}
         <Suspense fallback={<Skeleton className="h-10" />}>
           <AvailableSlots />
+        </Suspense>
+        <Suspense fallback={null}>
+          <ReceiptsToVerify />
         </Suspense>
       </div>
 

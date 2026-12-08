@@ -9,6 +9,7 @@ import {
   addons,
   bookingAddons,
   bookingItems,
+  bookingReceipts,
   bookings,
   clients,
   inventoryItems,
@@ -29,7 +30,7 @@ import {
   paymentStatusFor,
   rebookingDeposit,
 } from '@/lib/pricing';
-import { phMonthBounds } from '@/lib/timezone';
+import { phDateStr, phMonthBounds } from '@/lib/timezone';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -165,6 +166,8 @@ export async function createClient(formData: FormData): Promise<ActionResult<{ i
   const email = (formData.get('email') as string | null)?.trim() || null;
 
   if (!name) return { ok: false, error: 'Client name is required.' };
+  if (!email || !z.string().email().safeParse(email).success)
+    return { ok: false, error: 'Enter a valid client email.' };
 
   const [client] = await db
     .insert(clients)
@@ -230,6 +233,10 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     addonsAmountPaid,
     addonsPaymentModeId,
   } = raw.data;
+
+  // A new client needs an email; picking an existing client doesn't.
+  if (!existingClientId && !clientEmail?.trim())
+    return { ok: false, error: 'Enter the client’s email.' };
 
   // Parse add-on and item lines
   let addonLines: z.infer<typeof addonLineSchema>[] = [];
@@ -494,6 +501,22 @@ export async function updateBookingStatus(id: string, newStatus: string): Promis
     };
   }
 
+  // An online booking is confirmed by verifying its GCash receipt, which also
+  // records the payment. A plain Confirm would skip that.
+  if (newStatus === 'confirmed') {
+    const [receipt] = await db
+      .select({ verifiedAt: bookingReceipts.verifiedAt })
+      .from(bookingReceipts)
+      .where(eq(bookingReceipts.bookingId, id))
+      .limit(1);
+    if (receipt && !receipt.verifiedAt) {
+      return {
+        ok: false,
+        error: 'Verify the GCash receipt first. That records the payment and confirms the booking.',
+      };
+    }
+  }
+
   if (newStatus === 'completed') {
     const balanceDue = parseFloat(booking.amountTotal) - parseFloat(booking.amountPaid);
     if (balanceDue > 0) {
@@ -517,6 +540,174 @@ export async function updateBookingStatus(id: string, newStatus: string): Promis
     summary: { from: booking.status, to: newStatus },
   });
 
+  revalidatePath('/admin/bookings');
+  revalidatePath(`/admin/bookings/${id}`);
+  return { ok: true, data: undefined };
+}
+
+// ── verifyOnlineBooking ────────────────────────────────────────────────
+
+const verifySchema = z.object({
+  amount: z.coerce.number().positive('Enter the amount that arrived in GCash.'),
+  paymentModeId: z.string().uuid('Select the payment method.'),
+  paidOn: z.string().optional(),
+});
+
+/**
+ * Staff checked an online booking's GCash receipt against the real GCash
+ * transaction. In one transaction: records the amount that actually arrived as
+ * a package payment (ledger row dated when the client sent it), deducts the
+ * package's inventory items, marks the receipt verified, and confirms the
+ * booking. A bad receipt is handled by cancelling the booking instead.
+ */
+export async function verifyOnlineBooking(id: string, formData: FormData): Promise<ActionResult> {
+  await requireModule('bookings');
+  const actorId = await getActorId();
+
+  const raw = verifySchema.safeParse({
+    amount: formData.get('amount'),
+    paymentModeId: formData.get('paymentModeId'),
+    paidOn: formData.get('paidOn') || undefined,
+  });
+  if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
+  const { amount, paymentModeId, paidOn } = raw.data;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          status: bookings.status,
+          packageId: bookings.packageId,
+          amountTotal: bookings.amountTotal,
+          amountPaid: bookings.amountPaid,
+          addonsAmountPaid: bookings.addonsAmountPaid,
+          paymentModeId: bookings.paymentModeId,
+          startsAt: bookings.startsAt,
+          receiptId: bookingReceipts.id,
+          receiptCreatedAt: bookingReceipts.createdAt,
+          verifiedAt: bookingReceipts.verifiedAt,
+        })
+        .from(bookings)
+        .innerJoin(bookingReceipts, eq(bookingReceipts.bookingId, bookings.id))
+        .where(eq(bookings.id, id))
+        .for('update')
+        .limit(1);
+
+      if (!row) throw new Error('This booking has no GCash receipt to verify.');
+      if (row.verifiedAt) throw new Error('This receipt was already verified.');
+      if (row.status !== 'pending') {
+        throw new Error('Only pending bookings can be verified. This one is not pending.');
+      }
+
+      const [mode] = await tx
+        .select({ id: paymentModes.id })
+        .from(paymentModes)
+        .where(eq(paymentModes.id, paymentModeId))
+        .limit(1);
+      if (!mode) throw new Error('Selected payment method not found.');
+
+      // When the money was sent: the moment the client submitted the receipt,
+      // unless staff picked another day.
+      let paidAt = row.receiptCreatedAt;
+      if (paidOn && paidOn !== phDateStr(row.receiptCreatedAt)) {
+        const resolved = resolvePaidAt(paidOn, row.startsAt);
+        if (!resolved.ok) throw new Error(resolved.error);
+        paidAt = resolved.paidAt;
+      }
+
+      const total = parseFloat(row.amountTotal);
+      const addonsPaid = parseFloat(row.addonsAmountPaid);
+      const oldPackagePaid = parseFloat(row.amountPaid) - addonsPaid;
+      const newPackagePaid = oldPackagePaid + amount;
+      const combined = newPackagePaid + addonsPaid;
+      if (overpaidAmount(total, combined) > 0) {
+        throw new Error(
+          `That's more than the booking total of ₱${total.toFixed(2)}. Check the amount, or verify the part that covers the booking and record the rest on the payment form.`,
+        );
+      }
+
+      await tx
+        .update(bookings)
+        .set({
+          amountPaid: String(combined),
+          paymentStatus: paymentStatusFor(total, combined),
+          paymentModeId,
+          status: 'confirmed',
+        })
+        .where(eq(bookings.id, id));
+
+      await recordBucketChange(tx, {
+        bookingId: id,
+        bucket: 'package',
+        oldAmount: oldPackagePaid,
+        newAmount: newPackagePaid,
+        oldModeId: row.paymentModeId,
+        newModeId: paymentModeId,
+        recordedBy: actorId,
+        paidAt,
+      });
+
+      // Inventory the package uses, deducted now that the booking is real
+      // (online requests don't touch stock while they're unverified).
+      const [already] = await tx
+        .select({ id: bookingItems.id })
+        .from(bookingItems)
+        .where(eq(bookingItems.bookingId, id))
+        .limit(1);
+      if (!already) {
+        const pkgItems = await tx
+          .select({ itemId: packageItems.itemId, qty: packageItems.qty })
+          .from(packageItems)
+          .where(eq(packageItems.packageId, row.packageId));
+        for (const line of pkgItems) {
+          const [item] = await tx
+            .select({ quantity: inventoryItems.quantity, name: inventoryItems.name })
+            .from(inventoryItems)
+            .where(and(eq(inventoryItems.id, line.itemId), eq(inventoryItems.active, true)))
+            .limit(1);
+          if (!item) throw new Error(`A package item is missing or inactive (${line.itemId}).`);
+          if (item.quantity < line.qty) {
+            throw new Error(
+              `Insufficient stock for "${item.name}" (have ${item.quantity}, need ${line.qty}). Restock it, then verify.`,
+            );
+          }
+          await tx
+            .update(inventoryItems)
+            .set({ quantity: item.quantity - line.qty })
+            .where(eq(inventoryItems.id, line.itemId));
+          await tx.insert(stockLedger).values({
+            itemId: line.itemId,
+            delta: -line.qty,
+            type: 'usage',
+            bookingId: id,
+            staffId: actorId,
+          });
+        }
+        if (pkgItems.length > 0) {
+          await tx
+            .insert(bookingItems)
+            .values(pkgItems.map((l) => ({ bookingId: id, itemId: l.itemId, qty: l.qty })));
+        }
+      }
+
+      await tx
+        .update(bookingReceipts)
+        .set({ verifiedAt: new Date(), verifiedBy: actorId })
+        .where(eq(bookingReceipts.id, row.receiptId));
+    });
+  } catch (err) {
+    return { ok: false, error: getErrorMessage(err, 'Failed to verify the receipt.') };
+  }
+
+  await logActivity({
+    actorId,
+    action: 'verify_receipt',
+    entityType: 'booking',
+    entityId: id,
+    summary: { amount, ...(paidOn && { paidOn }) },
+  });
+
+  revalidatePath('/admin');
   revalidatePath('/admin/bookings');
   revalidatePath(`/admin/bookings/${id}`);
   return { ok: true, data: undefined };

@@ -8,6 +8,8 @@ type Props = {
   currentStatus: string;
   /** Amount still owed on the booking. Blocks marking as completed when > 0. */
   balanceDue?: number;
+  /** Online booking with an unverified receipt: it's confirmed by verifying instead. */
+  hideConfirm?: boolean;
 };
 
 const transitions: Record<
@@ -36,10 +38,13 @@ export default function StatusTransitionButton({
   bookingId,
   currentStatus,
   balanceDue = 0,
+  hideConfirm = false,
 }: Props) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const available = transitions[currentStatus];
+  const available = transitions[currentStatus]?.filter(
+    (t) => !(hideConfirm && t.to === 'confirmed'),
+  );
 
   if (!available?.length) return null;
 

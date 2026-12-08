@@ -41,6 +41,7 @@ const NAV_GROUPS: NavGroup[] = [
 const SETTINGS_ITEMS: NavItem[] = [
   { href: '/admin/settings/studio', label: 'Studio Profile', module: 'settings' },
   { href: '/admin/settings/store-hours', label: 'Store Hours', module: 'settings' },
+  { href: '/admin/settings/online-booking', label: 'Online Booking', module: 'settings' },
   { href: '/admin/settings/payment-modes', label: 'Payment Modes', module: 'payment_modes' },
   { href: '/admin/settings/expense-types', label: 'Expense Types', module: 'expense_types' },
   { href: '/admin/settings/users', label: 'User Permissions', module: 'settings' },

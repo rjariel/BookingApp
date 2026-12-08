@@ -43,3 +43,16 @@ export const getStudioProfile = cache(async (): Promise<StudioProfile> => {
     return { studioName: 'My Studio', logoUrl: null };
   }
 });
+
+export type OnlineBookingSettings = { enabled: boolean };
+
+/** Public booking form settings. Off when there is no settings row yet. */
+export async function getOnlineBookingSettings(): Promise<OnlineBookingSettings> {
+  const [row] = await db
+    .select({
+      enabled: storeSettings.onlineBookingEnabled,
+    })
+    .from(storeSettings)
+    .limit(1);
+  return row ?? { enabled: false };
+}

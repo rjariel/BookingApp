@@ -8,11 +8,13 @@ import {
   addons,
   bookingAddons,
   bookingItems,
+  bookingReceipts,
   bookings,
   clients,
   inventoryItems,
   packages,
   paymentModes,
+  users,
 } from '@/db/schema';
 import { loadBookingPayments } from '@/lib/booking-payments';
 import {
@@ -33,7 +35,8 @@ import PackageEditor from '../_components/PackageEditor';
 import RecordPaymentForm from '../_components/RecordPaymentForm';
 import StatusBadge from '../_components/StatusBadge';
 import StatusTransitionButton from '../_components/StatusTransitionButton';
-import { saveBookingAddons, updateBookingPayment } from '../actions';
+import VerifyReceiptForm from '../_components/VerifyReceiptForm';
+import { saveBookingAddons, updateBookingPayment, verifyOnlineBooking } from '../actions';
 
 const addonsPaymentModes = alias(paymentModes, 'addons_payment_modes');
 
@@ -99,6 +102,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     _itemRows,
     allAddons,
     allActivePackages,
+    [receipt],
   ] = await Promise.all([
     booking.status === 'rebooked'
       ? db
@@ -154,7 +158,20 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .from(packages)
       .where(eq(packages.active, true))
       .orderBy(asc(packages.name)),
+    // GCash receipt, if this booking came from the online form
+    db
+      .select({
+        claimedAmount: bookingReceipts.claimedAmount,
+        createdAt: bookingReceipts.createdAt,
+        verifiedAt: bookingReceipts.verifiedAt,
+        verifiedBy: users.name,
+      })
+      .from(bookingReceipts)
+      .leftJoin(users, eq(bookingReceipts.verifiedBy, users.id))
+      .where(eq(bookingReceipts.bookingId, id))
+      .limit(1),
   ]);
+  const needsVerification = Boolean(receipt && !receipt.verifiedAt);
 
   const fmt = fmtPhDateTime;
 
@@ -226,6 +243,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               bookingId={id}
               currentStatus={booking.status}
               balanceDue={balanceDue}
+              hideConfirm={needsVerification}
             />
             {canRebook && (
               <Link
@@ -241,6 +259,82 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           )}
         </div>
       </div>
+
+      {receipt && (
+        <section
+          id="gcash-receipt"
+          className={`mt-8 rounded-xl border p-4 ${
+            needsVerification
+              ? 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/20'
+              : 'border-zinc-200 dark:border-zinc-800'
+          }`}
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Online booking · GCash receipt
+            </h2>
+            {needsVerification ? (
+              <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-semibold text-white">
+                To verify
+              </span>
+            ) : (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:ring-emerald-800">
+                Verified{receipt.verifiedBy ? ` by ${receipt.verifiedBy}` : ''}
+                {receipt.verifiedAt ? ` · ${fmt.format(receipt.verifiedAt)}` : ''}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col gap-4 sm:flex-row">
+            <a
+              href={`/admin/bookings/${id}/receipt`}
+              target="_blank"
+              rel="noopener"
+              className="shrink-0 self-start"
+              title="Open full size"
+            >
+              {/* biome-ignore lint/performance/noImgElement: auth-gated receipt image, not optimizable */}
+              <img
+                src={`/admin/bookings/${id}/receipt`}
+                alt="GCash receipt uploaded by the client"
+                className="max-h-80 w-auto max-w-full rounded-md border border-zinc-200 bg-white object-contain sm:max-w-56 dark:border-zinc-700"
+              />
+            </a>
+            <div className="min-w-0 flex-1">
+              <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                <dt className="text-zinc-500">Client says they sent</dt>
+                <dd className="font-semibold text-zinc-900 dark:text-zinc-100">
+                  {fmtMoney(receipt.claimedAmount)}
+                </dd>
+                <dt className="text-zinc-500">Sent</dt>
+                <dd className="text-zinc-800 dark:text-zinc-200">
+                  {fmt.format(receipt.createdAt)}
+                </dd>
+              </dl>
+              {needsVerification && booking.status === 'pending' && (
+                <>
+                  <VerifyReceiptForm
+                    claimedAmount={receipt.claimedAmount}
+                    sentOn={phDateStr(receipt.createdAt)}
+                    paymentModes={allPaymentModes}
+                    action={async (formData: FormData) => {
+                      'use server';
+                      return verifyOnlineBooking(id, formData);
+                    }}
+                  />
+                  <p className="mt-3 text-xs text-zinc-500">
+                    Receipt doesn’t match a real GCash payment? Cancel the booking to free the slot.
+                  </p>
+                </>
+              )}
+              {needsVerification && booking.status !== 'pending' && (
+                <p className="text-sm text-zinc-500">
+                  Not verified. The booking is {booking.status}.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Package + add-ons payment — bento tiles, side by side, tinted to tell the
           two money buckets apart at a glance. */}

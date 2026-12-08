@@ -268,6 +268,24 @@ export const bookingPayments = pgTable(
   ],
 );
 
+// GCash receipt a client uploaded with an online booking (`/book`). One per
+// booking. The booking is created `pending` with nothing paid; the amount the
+// client says they sent is only a claim until staff verify the receipt, which
+// records the real payment through the ledger. Kept in its own table so the
+// image (a compressed JPEG data URL, ~100–400 KB) never loads with booking lists.
+export const bookingReceipts = pgTable('booking_receipts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  bookingId: uuid('booking_id')
+    .notNull()
+    .unique()
+    .references(() => bookings.id, { onDelete: 'cascade' }),
+  image: text('image').notNull(),
+  claimedAmount: numeric('claimed_amount', { precision: 10, scale: 2 }).notNull(),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const bookingAddons = pgTable('booking_addons', {
   id: uuid('id').primaryKey().defaultRandom(),
   bookingId: uuid('booking_id')
@@ -439,6 +457,8 @@ export const storeSettings = pgTable('store_settings', {
   // date, then adds this amount on top.
   openingBalance: numeric('opening_balance', { precision: 10, scale: 2 }).notNull().default('0'),
   openingBalanceDate: date('opening_balance_date'),
+  // Public booking form at /book. Off until the owner turns it on.
+  onlineBookingEnabled: boolean('online_booking_enabled').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
     .notNull()

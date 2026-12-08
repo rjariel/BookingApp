@@ -155,6 +155,13 @@
       "when": 1796255852242,
       "tag": "0021_wet_swordsman",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796694016922,
+      "tag": "0022_cool_energizer",
+      "breakpoints": true
     }
   ]
 }

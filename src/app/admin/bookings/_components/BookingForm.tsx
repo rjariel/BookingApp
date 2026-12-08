@@ -202,7 +202,13 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
             <p className="text-xs text-zinc-500 dark:text-zinc-400">New client</p>
             <Field label="Name *" name="clientName" required placeholder="Full name" />
             <Field label="Phone" name="clientPhone" placeholder="+63 …" />
-            <Field label="Email" name="clientEmail" type="email" placeholder="client@example.com" />
+            <Field
+              label="Email *"
+              name="clientEmail"
+              type="email"
+              required
+              placeholder="client@example.com"
+            />
             {clients.length > 0 && (
               <button
                 type="button"

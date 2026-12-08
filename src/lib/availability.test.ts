@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFreeSlots } from './availability';
+import { bookableStartTimes, computeFreeSlots } from './availability';
 
 const date = new Date(2025, 0, 15); // Jan 15 2025 (local)
 const h = (hour: number, min = 0) => new Date(2025, 0, 15, hour, min, 0, 0);
@@ -102,5 +102,48 @@ describe('computeFreeSlots', () => {
     expect(slots).toHaveLength(1);
     // biome-ignore lint/style/noNonNullAssertion: test assertions
     expect(slots[0]!).toEqual({ start: h(9), end: h(17) });
+  });
+});
+
+describe('bookableStartTimes', () => {
+  // PH day 2026-12-10, open 09:00–12:00.
+  const open = new Date('2026-12-10T09:00:00+08:00');
+  const at = (hhmm: string) => new Date(`2026-12-10T${hhmm}:00+08:00`);
+  const hhmm = (ds: Date[]) =>
+    ds.map((d) => d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila' }).slice(0, 5));
+
+  it('offers every 30-minute start where the session fits', () => {
+    const free = [{ start: at('09:00'), end: at('12:00') }];
+    expect(hhmm(bookableStartTimes(free, 60, open))).toEqual([
+      '09:00',
+      '09:30',
+      '10:00',
+      '10:30',
+      '11:00',
+    ]);
+  });
+
+  it('skips starts that would run into the next booking', () => {
+    // Booked 10:15–11:00 → free 09:00–10:15 and 11:00–12:00.
+    const free = [
+      { start: at('09:00'), end: at('10:15') },
+      { start: at('11:00'), end: at('12:00') },
+    ];
+    expect(hhmm(bookableStartTimes(free, 45, open))).toEqual(['09:00', '09:30', '11:00']);
+  });
+
+  it('snaps a free range that starts off-grid to the next grid point', () => {
+    const free = [{ start: at('09:20'), end: at('11:00') }];
+    expect(hhmm(bookableStartTimes(free, 30, open))).toEqual(['09:30', '10:00', '10:30']);
+  });
+
+  it('respects the earliest allowed start (lead time)', () => {
+    const free = [{ start: at('09:00'), end: at('12:00') }];
+    expect(hhmm(bookableStartTimes(free, 60, open, 30, at('10:05')))).toEqual(['10:30', '11:00']);
+  });
+
+  it('returns nothing for a zero-length package or no room', () => {
+    expect(bookableStartTimes([{ start: at('09:00'), end: at('12:00') }], 0, open)).toEqual([]);
+    expect(bookableStartTimes([{ start: at('09:00'), end: at('09:45') }], 60, open)).toEqual([]);
   });
 });

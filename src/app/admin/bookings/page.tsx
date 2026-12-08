@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { db } from '@/db';
-import { bookings, clients, packages } from '@/db/schema';
+import { bookingReceipts, bookings, clients, packages } from '@/db/schema';
 import { isAdvanceBooking } from '@/lib/booking-timing';
 import { requireModule } from '@/lib/permissions';
 import { fmtPhTime, PH_TIMEZONE, phMonthBounds, phMonthStr, validMonthParam } from '@/lib/timezone';
@@ -35,10 +35,13 @@ export default async function BookingsPage({ searchParams }: Props) {
       amountTotal: bookings.amountTotal,
       client: { name: clients.name },
       package: { name: packages.name },
+      receiptId: bookingReceipts.id,
+      receiptVerifiedAt: bookingReceipts.verifiedAt,
     })
     .from(bookings)
     .leftJoin(clients, eq(bookings.clientId, clients.id))
     .leftJoin(packages, eq(bookings.packageId, packages.id))
+    .leftJoin(bookingReceipts, eq(bookingReceipts.bookingId, bookings.id))
     .where(and(gte(bookings.startsAt, start), lt(bookings.startsAt, end)))
     .orderBy(desc(bookings.startsAt));
 
@@ -105,6 +108,11 @@ export default async function BookingsPage({ searchParams }: Props) {
                     <AdvanceIcon label="Advance booking: session on a later day" />
                   )}
                   <span className="truncate">{row.client?.name ?? '—'}</span>
+                  {row.receiptId && !row.receiptVerifiedAt && row.status === 'pending' && (
+                    <span className="shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      To verify
+                    </span>
+                  )}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-zinc-500">
                   {row.package?.name} · {fmtDate.format(row.startsAt)},{' '}

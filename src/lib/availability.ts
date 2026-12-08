@@ -84,3 +84,36 @@ export function computeFreeSlots(
 
   return free;
 }
+
+/**
+ * Start times a client can pick for a session of `durationMin` minutes, on a
+ * `stepMin` grid counted from the window open time (e.g. 09:00, 09:30, …).
+ * A start is offered only when the whole session fits inside one free range,
+ * so it never overlaps a booking or runs past closing.
+ *
+ * @param free        Free ranges from `computeFreeSlots` for one day.
+ * @param windowStart The day's opening instant (grid origin), not clipped to now.
+ * @param earliest    Optional lead time: starts before this are not offered.
+ */
+export function bookableStartTimes(
+  free: TimeRange[],
+  durationMin: number,
+  windowStart: Date,
+  stepMin = 30,
+  earliest?: Date,
+): Date[] {
+  if (durationMin <= 0 || stepMin <= 0) return [];
+  const stepMs = stepMin * 60_000;
+  const durMs = durationMin * 60_000;
+  const origin = windowStart.getTime();
+  const starts: Date[] = [];
+
+  for (const range of free) {
+    let from = range.start.getTime();
+    if (earliest && earliest.getTime() > from) from = earliest.getTime();
+    // First grid point at or after `from`.
+    let t = origin + Math.ceil((from - origin) / stepMs) * stepMs;
+    for (; t + durMs <= range.end.getTime(); t += stepMs) starts.push(new Date(t));
+  }
+  return starts;
+}

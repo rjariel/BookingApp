@@ -1,0 +1,441 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { getStartTimes, type SubmittedBooking, submitOnlineBooking } from '../actions';
+
+type PackageOption = {
+  id: string;
+  name: string;
+  price: string;
+  durationMin: number;
+  details: string | null;
+};
+
+type Props = {
+  packages: PackageOption[];
+  minDate: string;
+  maxDate: string;
+};
+
+const peso = (n: number) =>
+  `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+const fmtTime = new Intl.DateTimeFormat('en-PH', {
+  timeZone: 'Asia/Manila',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+function durationText(min: number): string {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr${h > 1 ? 's' : ''}`;
+}
+
+/** Shrinks a photo/screenshot to a JPEG data URL no wider/taller than `maxSide`. */
+async function compressImage(file: File, maxSide = 1400, quality = 0.72): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('no canvas');
+  ctx.fillStyle = '#fff'; // transparent PNGs → white, not black
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+const inputCls =
+  'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/30 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
+const labelCls = 'mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200';
+const legendCls = 'mb-3 flex items-center gap-2 text-base font-semibold';
+
+function StepNumber({ n }: { n: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+    >
+      {n}
+    </span>
+  );
+}
+
+export default function BookingRequestForm({ packages, minDate, maxDate }: Props) {
+  const ids = useId();
+  const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
+  const [date, setDate] = useState('');
+  const [times, setTimes] = useState<string[] | null>(null);
+  const [timesVersion, setTimesVersion] = useState(0); // bump to reload times
+  const [timesError, setTimesError] = useState<string | null>(null);
+  const [loadingTimes, setLoadingTimes] = useState(false);
+  const [startsAt, setStartsAt] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [readingReceipt, setReadingReceipt] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<SubmittedBooking | null>(null);
+  const [submitting, startSubmit] = useTransition();
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  const selected = packages.find((p) => p.id === packageId) ?? null;
+
+  // Reload start times whenever the package or date changes, or after a slot was taken.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: timesVersion is a reload trigger
+  useEffect(() => {
+    setStartsAt('');
+    setTimes(null);
+    setTimesError(null);
+    if (!packageId || !date) return;
+    let cancelled = false;
+    setLoadingTimes(true);
+    getStartTimes(date, packageId)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) setTimes(res.data);
+        else setTimesError(res.error);
+      })
+      .catch(() => {
+        if (!cancelled) setTimesError('Couldn’t load times. Check your connection and try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTimes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [packageId, date, timesVersion]);
+
+  async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    setReceipt('');
+    setReceiptError(null);
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setReceiptError('Upload an image (a screenshot of the GCash receipt works best).');
+      return;
+    }
+    setReadingReceipt(true);
+    try {
+      setReceipt(await compressImage(file));
+    } catch {
+      setReceiptError('We couldn’t read that image. Try a JPG or PNG screenshot.');
+    } finally {
+      setReadingReceipt(false);
+    }
+  }
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    const form = e.currentTarget;
+    const showError = (msg: string) => {
+      setError(msg);
+      requestAnimationFrame(() => errorRef.current?.focus());
+    };
+    if (!packageId) return showError('Pick a package.');
+    if (!startsAt) return showError('Pick a date and time.');
+    if (!receipt) return showError('Upload your GCash receipt.');
+
+    const fd = new FormData(form);
+    fd.delete('receiptFile'); // the original file stays on the phone; we send the shrunk copy
+    fd.set('packageId', packageId);
+    fd.set('date', date);
+    fd.set('startsAt', startsAt);
+    fd.set('receipt', receipt);
+
+    startSubmit(async () => {
+      try {
+        const res = await submitOnlineBooking(fd);
+        if (res.ok) {
+          setDone(res.data);
+          window.scrollTo({ top: 0 });
+        } else {
+          showError(res.error);
+          // The slot may be gone: refresh the times.
+          if (res.error.includes('just taken')) setTimesVersion((v) => v + 1);
+        }
+      } catch {
+        showError('We couldn’t send your booking. Check your connection and try again.');
+      }
+    });
+  }
+
+  if (done) {
+    return (
+      <div
+        role="status"
+        className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30"
+      >
+        <h2 className="text-lg font-semibold text-emerald-900 dark:text-emerald-200">
+          Booking request sent
+        </h2>
+        <p className="mt-1 text-sm text-emerald-900/80 dark:text-emerald-200/80">
+          We’ve received your request and your GCash receipt. Your slot is held while we check the
+          payment, and we’ll contact you to confirm.
+        </p>
+        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-emerald-900/70 dark:text-emerald-200/70">Package</dt>
+          <dd className="font-medium">{done.packageName}</dd>
+          <dt className="text-emerald-900/70 dark:text-emerald-200/70">When</dt>
+          <dd className="font-medium">
+            {done.date}, {done.time}
+          </dd>
+          <dt className="text-emerald-900/70 dark:text-emerald-200/70">Amount sent</dt>
+          <dd className="font-medium">{peso(done.amount)}</dd>
+        </dl>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-8" noValidate>
+      {/* 1. Package */}
+      <fieldset>
+        <legend className={legendCls}>
+          <StepNumber n={1} /> Choose a package
+        </legend>
+        <div className="flex flex-col gap-2">
+          {packages.map((p) => (
+            <label
+              key={p.id}
+              className="flex cursor-pointer gap-3 rounded-xl border border-zinc-200 p-4 transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-50 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:hover:border-zinc-600 dark:has-checked:border-zinc-200 dark:has-checked:bg-zinc-900"
+            >
+              <input
+                type="radio"
+                name="packageChoice"
+                value={p.id}
+                checked={packageId === p.id}
+                onChange={() => setPackageId(p.id)}
+                className="mt-1 size-4 accent-zinc-900 dark:accent-zinc-100"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="whitespace-nowrap font-semibold">
+                    {peso(parseFloat(p.price))}
+                  </span>
+                </span>
+                <span className="block text-sm text-zinc-500">{durationText(p.durationMin)}</span>
+                {p.details && (
+                  <span className="mt-1 block whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-400">
+                    {p.details}
+                  </span>
+                )}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {/* 2. Date & time */}
+      <fieldset>
+        <legend className={legendCls}>
+          <StepNumber n={2} /> Pick a date and time
+        </legend>
+        <label htmlFor={`${ids}-date`} className={labelCls}>
+          Date
+        </label>
+        <input
+          id={`${ids}-date`}
+          type="date"
+          min={minDate}
+          max={maxDate}
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          disabled={!packageId}
+          className={`${inputCls} disabled:opacity-50`}
+        />
+        {!packageId && <p className="mt-1.5 text-sm text-zinc-500">Choose a package first.</p>}
+
+        <div className="mt-4" aria-live="polite">
+          {loadingTimes && <p className="text-sm text-zinc-500">Checking available times…</p>}
+          {timesError && <p className="text-sm text-red-600 dark:text-red-400">{timesError}</p>}
+          {times && times.length === 0 && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              No times left on this day for a {selected ? durationText(selected.durationMin) : ''}{' '}
+              session. Please try another date.
+            </p>
+          )}
+          {times && times.length > 0 && (
+            <div role="radiogroup" aria-label="Start time">
+              <p className={labelCls}>Start time</p>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {times.map((t) => (
+                  <label
+                    key={t}
+                    className="cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900"
+                  >
+                    <input
+                      type="radio"
+                      name="timeChoice"
+                      value={t}
+                      checked={startsAt === t}
+                      onChange={() => setStartsAt(t)}
+                      className="sr-only"
+                    />
+                    {fmtTime.format(new Date(t))}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </fieldset>
+
+      {/* 3. Details */}
+      <fieldset className="flex flex-col gap-4">
+        <legend className={legendCls}>
+          <StepNumber n={3} /> Your details
+        </legend>
+        <div>
+          <label htmlFor={`${ids}-name`} className={labelCls}>
+            Full name
+          </label>
+          <input
+            id={`${ids}-name`}
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={120}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${ids}-phone`} className={labelCls}>
+            Mobile number
+          </label>
+          <input
+            id={`${ids}-phone`}
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0917 123 4567"
+            required
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${ids}-email`} className={labelCls}>
+            Email
+          </label>
+          <input
+            id={`${ids}-email`}
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${ids}-notes`} className={labelCls}>
+            Notes <span className="font-normal text-zinc-500">(optional)</span>
+          </label>
+          <textarea
+            id={`${ids}-notes`}
+            name="notes"
+            rows={3}
+            maxLength={1000}
+            placeholder="Number of people, theme, anything we should know"
+            className={inputCls}
+          />
+        </div>
+        {/* Honeypot: hidden from people, filled by bots. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+          <label>
+            Website
+            <input name="website" tabIndex={-1} autoComplete="off" />
+          </label>
+        </div>
+      </fieldset>
+
+      {/* 4. Payment */}
+      <fieldset className="flex flex-col gap-4">
+        <legend className={legendCls}>
+          <StepNumber n={4} /> Upload your GCash receipt
+        </legend>
+        {selected && (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {selected.name} is {peso(parseFloat(selected.price))}. Any balance is paid at the
+            studio.
+          </p>
+        )}
+        <div>
+          <label htmlFor={`${ids}-amount`} className={labelCls}>
+            Amount you sent (₱)
+          </label>
+          <input
+            id={`${ids}-amount`}
+            name="amount"
+            type="number"
+            inputMode="decimal"
+            min="1"
+            step="0.01"
+            required
+            className={`${inputCls} sm:max-w-48`}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${ids}-receipt`} className={labelCls}>
+            GCash receipt
+          </label>
+          <input
+            id={`${ids}-receipt`}
+            name="receiptFile"
+            type="file"
+            accept="image/*"
+            onChange={onReceiptChange}
+            aria-describedby={`${ids}-receipt-help`}
+            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90 dark:text-zinc-400 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+          />
+          <p id={`${ids}-receipt-help`} className="mt-1.5 text-sm text-zinc-500">
+            A screenshot of the GCash confirmation screen.
+          </p>
+          <div aria-live="polite">
+            {readingReceipt && <p className="mt-2 text-sm text-zinc-500">Preparing image…</p>}
+            {receiptError && (
+              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{receiptError}</p>
+            )}
+          </div>
+          {receipt && (
+            // biome-ignore lint/performance/noImgElement: local preview of a data URL
+            <img
+              src={receipt}
+              alt="Your GCash receipt"
+              className="mt-3 max-h-72 rounded-lg border border-zinc-200 object-contain dark:border-zinc-800"
+            />
+          )}
+        </div>
+      </fieldset>
+
+      <div className="flex flex-col gap-3">
+        {error && (
+          <p
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 outline-none dark:bg-red-950/40 dark:text-red-300"
+          >
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={submitting || readingReceipt}
+          className="rounded-lg bg-zinc-900 px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {submitting ? 'Sending…' : 'Send booking request'}
+        </button>
+        <p className="text-center text-xs text-zinc-500">
+          Your booking is confirmed once we’ve checked your payment.
+        </p>
+      </div>
+    </form>
+  );
+}

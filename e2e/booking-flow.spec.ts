@@ -47,6 +47,7 @@ test.describe('Booking flow', () => {
 
     const clientName = uniqueClient();
     await page.getByLabel('Name *').fill(clientName);
+    await page.getByLabel('Email *').fill('e2e-client@example.test');
     await page.getByLabel('Phone').fill('+63 900 000 0001');
 
     // ── Step 3: select first available package ──────────────────────
@@ -115,6 +116,7 @@ test.describe('Booking flow', () => {
     }
 
     await page.getByLabel('Name *').fill(uniqueClient());
+    await page.getByLabel('Email *').fill('e2e-client@example.test');
     await page.getByLabel('Date *', { exact: true }).fill(dateOffset(3));
     await page.locator('input[type="time"]').fill('15:00');
     // A deposit and payment method are required to create a booking.
@@ -151,6 +153,7 @@ test.describe('Booking flow', () => {
 
     const yesterday = dateOffset(-1);
     await page.getByLabel('Name *').fill(uniqueClient());
+    await page.getByLabel('Email *').fill('e2e-client@example.test');
     await page.getByLabel('Date *', { exact: true }).fill(yesterday);
     await page.locator('input[type="time"]').fill('18:30');
 

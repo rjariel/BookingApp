@@ -239,7 +239,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 aria-hidden="true"
                 className="absolute -top-2 -right-2 hidden size-6 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm group-has-checked:flex dark:bg-zinc-100 dark:text-zinc-900"
               >
-                <svg viewBox="0 0 16 16" fill="none" className="size-3.5">
+                <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
                   <path
                     d="M3.5 8.5l3 3 6-7"
                     stroke="currentColor"

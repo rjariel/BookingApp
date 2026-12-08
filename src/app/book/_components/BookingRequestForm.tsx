@@ -29,6 +29,14 @@ const fmtTime = new Intl.DateTimeFormat('en-PH', {
   minute: '2-digit',
 });
 
+/** A package's details as single-line parts (blank lines and stray spaces dropped). */
+function detailLines(details: string | null): string[] {
+  return (details ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
 function durationText(min: number): string {
   if (min < 60) return `${min} min`;
   const h = Math.floor(min / 60);
@@ -40,6 +48,28 @@ const inputCls =
   'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/30 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
 const labelCls = 'mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200';
 const legendCls = 'mb-3 flex items-center gap-2 text-base font-semibold';
+
+/** House rule shown at the top of the form. Display only: nothing is checked. */
+function ChildrenRule() {
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+      >
+        !
+      </span>
+      <p className="text-sm">
+        <span className="font-semibold">Booking with kids?</span> Children 12 years old and below
+        must be accompanied by a paying adult and must book at least the{' '}
+        <span className="font-semibold">Duo</span> package.
+      </p>
+    </div>
+  );
+}
 
 function StepNumber({ n }: { n: number }) {
   return (
@@ -180,7 +210,9 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-8" noValidate>
+    <form onSubmit={onSubmit} className="flex flex-col gap-6" noValidate>
+      <ChildrenRule />
+
       {/* 1. Package */}
       <fieldset>
         <legend className={legendCls}>
@@ -188,9 +220,12 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         </legend>
         <div className="flex flex-col gap-2">
           {packages.map((p) => (
+            // The whole card is the choice: the radio is visually hidden (still
+            // there for keyboards and screen readers), and the selected card
+            // gets a dark outline and a check badge.
             <label
               key={p.id}
-              className="flex cursor-pointer gap-3 rounded-xl border border-zinc-200 p-4 transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-50 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:hover:border-zinc-600 dark:has-checked:border-zinc-200 dark:has-checked:bg-zinc-900"
+              className="group relative flex cursor-pointer items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-2.5 transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-zinc-900 has-checked:bg-zinc-50 has-checked:ring-1 has-checked:ring-zinc-900 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-900 dark:has-checked:ring-zinc-100"
             >
               <input
                 type="radio"
@@ -198,36 +233,47 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 value={p.id}
                 checked={packageId === p.id}
                 onChange={() => setPackageId(p.id)}
-                className="mt-1 size-4 shrink-0 accent-zinc-900 dark:accent-zinc-100"
+                className="sr-only"
               />
+              <span
+                aria-hidden="true"
+                className="absolute -top-2 -right-2 hidden size-6 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm group-has-checked:flex dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
+                  <path
+                    d="M3.5 8.5l3 3 6-7"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
               {p.imageUrl && packageId !== p.id && (
                 // biome-ignore lint/performance/noImgElement: served by our own image route
                 <img
                   src={p.imageUrl}
                   alt=""
                   loading="lazy"
-                  className="size-16 shrink-0 rounded-lg object-cover sm:size-20"
+                  className="size-14 shrink-0 rounded-xl object-cover"
                 />
               )}
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 px-1">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{p.name}</span>
+                  <span className="font-semibold">{p.name}</span>
                   <span className="whitespace-nowrap font-semibold">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>
-                <span className="block text-sm text-zinc-500">{durationText(p.durationMin)}</span>
-                {p.details && (
-                  <span className="mt-1 block whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-400">
-                    {p.details}
-                  </span>
-                )}
+                <span className="line-clamp-2 text-sm text-zinc-500">
+                  {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
+                </span>
                 {p.imageUrl && packageId === p.id && (
                   // biome-ignore lint/performance/noImgElement: served by our own image route
                   <img
                     src={p.imageUrl}
-                    alt={`Sample photo of the ${p.name} package`}
-                    className="mt-3 aspect-[4/3] w-full rounded-lg object-cover"
+                    alt={`Sample of the ${p.name} package`}
+                    className="mt-2.5 aspect-[4/3] w-full rounded-xl object-cover"
                   />
                 )}
               </span>

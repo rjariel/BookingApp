@@ -218,11 +218,14 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         <legend className={legendCls}>
           <StepNumber n={1} /> Choose a package
         </legend>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           {packages.map((p) => (
+            // The whole card is the choice: the radio is visually hidden (still
+            // there for keyboards and screen readers), and the selected card
+            // gets a dark outline and a check badge.
             <label
               key={p.id}
-              className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 px-3 py-2.5 transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-50 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:hover:border-zinc-600 dark:has-checked:border-zinc-200 dark:has-checked:bg-zinc-900"
+              className="group relative flex cursor-pointer items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-2.5 transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-zinc-900 has-checked:bg-zinc-50 has-checked:ring-1 has-checked:ring-zinc-900 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-900 dark:has-checked:ring-zinc-100"
             >
               <input
                 type="radio"
@@ -230,20 +233,34 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 value={p.id}
                 checked={packageId === p.id}
                 onChange={() => setPackageId(p.id)}
-                className="mt-0.5 size-4 shrink-0 accent-zinc-900 dark:accent-zinc-100"
+                className="sr-only"
               />
+              <span
+                aria-hidden="true"
+                className="absolute -top-2 -right-2 hidden size-6 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm group-has-checked:flex dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                <svg viewBox="0 0 16 16" fill="none" className="size-3.5">
+                  <path
+                    d="M3.5 8.5l3 3 6-7"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
               {p.imageUrl && packageId !== p.id && (
                 // biome-ignore lint/performance/noImgElement: served by our own image route
                 <img
                   src={p.imageUrl}
                   alt=""
                   loading="lazy"
-                  className="size-11 shrink-0 rounded-md object-cover"
+                  className="size-14 shrink-0 rounded-xl object-cover"
                 />
               )}
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 px-1">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{p.name}</span>
+                  <span className="font-semibold">{p.name}</span>
                   <span className="whitespace-nowrap font-semibold">
                     {peso(parseFloat(p.price))}
                   </span>
@@ -256,7 +273,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   <img
                     src={p.imageUrl}
                     alt={`Sample of the ${p.name} package`}
-                    className="mt-2 aspect-[4/3] w-full rounded-lg object-cover"
+                    className="mt-2.5 aspect-[4/3] w-full rounded-xl object-cover"
                   />
                 )}
               </span>

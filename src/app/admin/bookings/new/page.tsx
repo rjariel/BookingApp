@@ -5,6 +5,7 @@ import { db } from '@/db';
 import { addons, clients, packageAddons, packageImages, packages, paymentModes } from '@/db/schema';
 import { packageImageUrl } from '@/lib/package-image';
 import { requireModule } from '@/lib/permissions';
+import { addonUnitPrice } from '@/lib/pricing';
 import { phDateStr } from '@/lib/timezone';
 import BookingForm from '../_components/BookingForm';
 import { createBooking } from '../actions';
@@ -49,12 +50,24 @@ export default async function NewBookingPage() {
 
   for (const pkg of packageList) {
     const customAddons = await db
-      .select({ id: addons.id, name: addons.name, price: addons.price })
+      .select({
+        id: addons.id,
+        name: addons.name,
+        price: addons.price,
+        pricePercent: addons.pricePercent,
+      })
       .from(addons)
       .where(and(eq(addons.packageId, pkg.id), eq(addons.active, true)));
 
     const linkedGlobalAddons = await db
-      .select({ addon: { id: addons.id, name: addons.name, price: addons.price } })
+      .select({
+        addon: {
+          id: addons.id,
+          name: addons.name,
+          price: addons.price,
+          pricePercent: addons.pricePercent,
+        },
+      })
       .from(addons)
       .innerJoin(packageAddons, eq(packageAddons.addonId, addons.id))
       .where(
@@ -64,7 +77,12 @@ export default async function NewBookingPage() {
     // Combine and deduplicate by ID
     const combined = [...customAddons, ...linkedGlobalAddons.map((row) => row.addon)];
     const deduped = Array.from(new Map(combined.map((a) => [a.id, a])).values());
-    addonsMap[pkg.id] = deduped;
+    // A % add-on (rescheduling fee) is priced off this package.
+    addonsMap[pkg.id] = deduped.map((a) => ({
+      id: a.id,
+      name: a.name,
+      price: addonUnitPrice(a, parseFloat(pkg.price)),
+    }));
   }
 
   if (packageList.length === 0) {

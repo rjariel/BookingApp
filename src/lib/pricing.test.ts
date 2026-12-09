@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type AddonLine,
+  addonUnitPrice,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
@@ -74,5 +75,25 @@ describe('overpaymentNoteLine', () => {
     expect(overpaymentNoteLine(1, '  Customer said keep the change ')).toBe(
       'Overpaid ₱1.00: Customer said keep the change',
     );
+  });
+});
+
+describe('addonUnitPrice', () => {
+  it('uses the fixed price when no percentage is set', () => {
+    expect(addonUnitPrice({ price: '200.00', pricePercent: null }, 499)).toBe('200.00');
+  });
+
+  it('charges a percentage of the package price (rescheduling fee = 50%)', () => {
+    expect(addonUnitPrice({ price: '0.00', pricePercent: '50.00' }, 499)).toBe('249.50');
+    expect(addonUnitPrice({ price: '0.00', pricePercent: '50.00' }, 1149)).toBe('574.50');
+  });
+
+  it('rounds to centavos', () => {
+    expect(addonUnitPrice({ price: '0.00', pricePercent: '50.00' }, 149.99)).toBe('75.00');
+    expect(addonUnitPrice({ price: '0.00', pricePercent: '33.33' }, 100)).toBe('33.33');
+  });
+
+  it('ignores the fixed price when a percentage is set', () => {
+    expect(addonUnitPrice({ price: '999.00', pricePercent: '50.00' }, 200)).toBe('100.00');
   });
 });

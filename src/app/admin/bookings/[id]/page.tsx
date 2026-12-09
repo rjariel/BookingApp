@@ -25,7 +25,7 @@ import {
   usesStudioTime,
 } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
-import { overpaidAmount } from '@/lib/pricing';
+import { addonUnitPrice, overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import AddonsPanel from '../_components/AddonsPanel';
 import AdvanceIcon from '../_components/AdvanceIcon';
@@ -149,7 +149,12 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .where(eq(bookingItems.bookingId, id)),
     // Every active add-on the studio offers (the add-ons picker isn't package-scoped)
     db
-      .select({ id: addons.id, name: addons.name, price: addons.price })
+      .select({
+        id: addons.id,
+        name: addons.name,
+        price: addons.price,
+        pricePercent: addons.pricePercent,
+      })
       .from(addons)
       .where(eq(addons.active, true))
       .orderBy(asc(addons.name)),
@@ -523,7 +528,12 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               qty: r.qty,
               unitPrice: r.unitPrice,
             }))}
-            allAddons={allAddons}
+            allAddons={allAddons.map((a) => ({
+              id: a.id,
+              name: a.name,
+              // A % add-on (rescheduling fee) shows what it costs on this booking.
+              price: addonUnitPrice(a, parseFloat(booking.package?.price ?? '0')),
+            }))}
             addonsPaid={addonsAmountPaidNum}
             paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
             paymentModes={allPaymentModes}

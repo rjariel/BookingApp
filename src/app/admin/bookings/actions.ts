@@ -27,6 +27,7 @@ import { loadDaySchedule } from '@/lib/online-availability';
 import { BOOKING_STEP_MIN } from '@/lib/online-booking';
 import { requireModule } from '@/lib/permissions';
 import {
+  addonUnitPrice,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
@@ -303,10 +304,10 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
       const addonPrices: Record<string, string> = {};
       if (addonLines.length > 0) {
         const rows = await tx
-          .select({ id: addons.id, price: addons.price })
+          .select({ id: addons.id, price: addons.price, pricePercent: addons.pricePercent })
           .from(addons)
           .where(eq(addons.active, true));
-        for (const row of rows) addonPrices[row.id] = row.price;
+        for (const row of rows) addonPrices[row.id] = addonUnitPrice(row, parseFloat(pkg.price));
       }
 
       // Validate all add-on IDs are active
@@ -930,16 +931,24 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
     return { ok: false, error: LOCKED_ADDONS_ERROR };
   }
 
+  const [pkg] = await db
+    .select({ price: packages.price })
+    .from(packages)
+    .where(eq(packages.id, booking.packageId))
+    .limit(1);
+  if (!pkg) return { ok: false, error: 'Package not found.' };
+
   // Price each line: existing lines keep their sold price; new ones must be active.
+  // A percentage add-on (rescheduling fee) is priced off the booking's package.
   const newIds = [...newQty.keys()].filter((addonId) => !currentById.has(addonId));
   const priceRows =
     newIds.length === 0
       ? []
       : await db
-          .select({ id: addons.id, price: addons.price })
+          .select({ id: addons.id, price: addons.price, pricePercent: addons.pricePercent })
           .from(addons)
           .where(and(inArray(addons.id, newIds), eq(addons.active, true)));
-  const newPrices = new Map(priceRows.map((r) => [r.id, r.price]));
+  const newPrices = new Map(priceRows.map((r) => [r.id, addonUnitPrice(r, parseFloat(pkg.price))]));
   const missing = newIds.find((addonId) => !newPrices.has(addonId));
   if (missing) return { ok: false, error: 'An add-on was not found or is no longer offered.' };
 
@@ -950,12 +959,6 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   }));
   const addonsTotal = priced.reduce((sum, l) => sum + parseFloat(l.unitPrice) * l.qty, 0);
 
-  const [pkg] = await db
-    .select({ price: packages.price })
-    .from(packages)
-    .where(eq(packages.id, booking.packageId))
-    .limit(1);
-  if (!pkg) return { ok: false, error: 'Package not found.' };
   const amountTotal = calcBookingTotal(
     parseFloat(pkg.price),
     priced.map((l) => ({ unitPrice: parseFloat(l.unitPrice), qty: l.qty })),

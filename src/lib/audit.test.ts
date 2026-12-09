@@ -10,6 +10,7 @@ import {
   isOpeningCashTracked,
   type MonthCashFlows,
   netCashChange,
+  salesCountedOn,
   summarizeAuditDays,
 } from './audit';
 
@@ -214,5 +215,44 @@ describe('isOpeningCashTracked', () => {
     expect(isOpeningCashTracked('2026-11')).toBe(false);
     expect(isOpeningCashTracked('2026-12')).toBe(true);
     expect(isOpeningCashTracked('2027-01')).toBe(true);
+  });
+});
+
+describe('salesCountedOn', () => {
+  const D = '2026-12-10';
+  it('holds an advance payment until the session day', () => {
+    expect(salesCountedOn({ amount: 899, paidBefore: 0, sessionDate: '2026-12-12' }, D)).toBe(0);
+  });
+  it('counts everything paid up to the session on the session day', () => {
+    expect(salesCountedOn({ amount: 200, paidBefore: 699, sessionDate: D }, D)).toBe(899);
+  });
+  it('counts a session fully paid in advance on its day', () => {
+    expect(salesCountedOn({ amount: 0, paidBefore: 899, sessionDate: D }, D)).toBe(899);
+  });
+  it('counts a walk-in paid on the day as usual', () => {
+    expect(salesCountedOn({ amount: 499, paidBefore: 0, sessionDate: D }, D)).toBe(499);
+  });
+  it('counts a payment made after the session on the day it was paid', () => {
+    expect(salesCountedOn({ amount: 150, paidBefore: 749, sessionDate: '2026-12-08' }, D)).toBe(
+      150,
+    );
+  });
+});
+
+describe('auditDayStatus with money received but no sales', () => {
+  it('is missing when an advance came in and no EOD was filed', () => {
+    expect(
+      auditDayStatus(
+        {
+          date: '2026-12-09',
+          income: 0,
+          received: 899,
+          expenses: 0,
+          reported: null,
+          variance: null,
+        },
+        TODAY,
+      ),
+    ).toBe('missing');
   });
 });

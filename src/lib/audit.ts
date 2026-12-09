@@ -18,7 +18,14 @@ export const VARIANCE_EPSILON = 0.01;
 export interface AuditDayFigures {
   /** "YYYY-MM-DD" in PH time. */
   date: string;
+  /** Sales counted that day (an advance payment counts on its session day). */
   income: number;
+  /**
+   * Money collected that day, every method. Differs from `income` when an
+   * advance was paid for a later session or a session paid earlier took place.
+   * A day with money in still needs an EOD report even if its sales are 0.
+   */
+  received?: number;
   expenses: number;
   /** Reported EOD cash, or null when no report was filed for the day. */
   reported: number | null;
@@ -34,7 +41,7 @@ export interface AuditDayFigures {
  * - `flagged`    report filed but doesn't match expected drawer cash
  * - `unverified` report filed, but there's no starting cash to check it
  *                against (no earlier EOD report or opening count)
- * - `missing`    a past day with income/expenses but no report
+ * - `missing`    a past day with sales, money received or expenses but no report
  * - `pending`    today, not reported yet (the day isn't over)
  * - `idle`       a past day with no activity and no report (e.g. closed)
  * - `upcoming`   a future day
@@ -52,7 +59,7 @@ export function auditDayStatus(day: AuditDayFigures, today: string): AuditDaySta
   if (day.date > today) return 'upcoming';
   if (day.reported === null) {
     if (day.date === today) return 'pending';
-    return day.income > 0 || day.expenses > 0 ? 'missing' : 'idle';
+    return day.income > 0 || (day.received ?? 0) > 0 || day.expenses > 0 ? 'missing' : 'idle';
   }
   if (day.variance === null) return 'unverified';
   return Math.abs(day.variance) >= VARIANCE_EPSILON ? 'flagged' : 'ok';
@@ -244,4 +251,30 @@ export function checkOpeningCash(
   const difference = round2(counted - expected);
   if (Math.abs(difference) < VARIANCE_EPSILON) return { status: 'match', expected, difference: 0 };
   return { status: difference > 0 ? 'over' : 'short', expected, difference };
+}
+
+// ── When a payment counts as sales ───────────────────────────────────────
+
+/** One booking's line on a day: what was collected that day and before. */
+export interface DaySalesLine {
+  /** Collected for the booking that day (0 for a session paid in advance). */
+  amount: number;
+  /** Collected on earlier days. */
+  paidBefore: number;
+  /** Session date, "YYYY-MM-DD" (PH). */
+  sessionDate: string;
+}
+
+/**
+ * What a booking adds to a day's sales (Total paid). A payment counts on the
+ * later of the day it was paid and the session day: money paid in advance
+ * waits for the session, then counts in full that day together with anything
+ * paid at the door; a payment after the session counts the day it's paid.
+ * The cash drawer and GCash checks don't use this: they follow the day the
+ * money came in.
+ */
+export function salesCountedOn(line: DaySalesLine, day: string): number {
+  if (line.sessionDate > day) return 0;
+  if (line.sessionDate === day) return round2(line.amount + line.paidBefore);
+  return line.amount;
 }

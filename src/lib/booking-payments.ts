@@ -2,14 +2,15 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
 import { bookingPayments, bookings, clients, packages, paymentModes, users } from '@/db/schema';
+import { salesCountedOn } from '@/lib/audit';
 import { overpaidAmount } from '@/lib/pricing';
 import { PH_TIMEZONE } from '@/lib/timezone';
 
 /**
  * Booking payment ledger. Every change to a booking's amount paid also adds a
- * `booking_payments` row dated when it happened, so income is counted on the
- * day the money was collected: a deposit on the day it was paid, a balance or
- * add-ons on the session day. Server-only (not a Server Action module): the
+ * `booking_payments` row dated when it happened. Money in (the drawer, GCash)
+ * follows the day it was collected (`loadDailyPayments`); sales (Total paid)
+ * follow `salesDay`, so an advance payment counts on the session day. Server-only (not a Server Action module): the
  * booking actions and report loaders call these after their own permission
  * checks.
  */
@@ -86,6 +87,16 @@ const isCashMode = sql`(${paymentModes.name} IS NULL OR lower(${paymentModes.nam
  */
 const paidDay = sql<string>`to_char(${bookingPayments.paidAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
 
+/** "YYYY-MM-DD" (PH calendar) of a booking's session. Needs `bookings` joined. */
+const sessionDay = sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
+
+/**
+ * The day a payment counts as sales: the later of the day it was paid and the
+ * session day, so an advance payment counts on the session day (see
+ * `salesCountedOn` in src/lib/audit.ts). Needs `bookings` joined.
+ */
+export const salesDay = sql<string>`GREATEST(${paidDay}, ${sessionDay})`;
+
 /**
  * Bookings that still count (not pending, cancelled, no-show or rebooked).
  * Used for the overpayment list only: income counts every payment whatever
@@ -129,6 +140,37 @@ export async function loadDailyPayments(
   return new Map(
     rows.map((r) => [r.date, { total: parseFloat(r.total), cash: parseFloat(r.cash) }]),
   );
+}
+
+/**
+ * Booking sales per PH day in [startDay, endDayExclusive): each payment on its
+ * sales day (`salesDay`), so an advance payment counts on the session day.
+ * Like `loadDailyPayments`, no status filter: deposits are non-refundable, so
+ * a cancelled, no-show or rebooked booking's deposit counts on its session
+ * day. Cash and GCash checks use `loadDailyPayments` (the day money came in).
+ */
+export async function loadDailySales(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      date: salesDay,
+      total: sql<string>`COALESCE(SUM(${bookingPayments.amount}), 0)`,
+    })
+    .from(bookingPayments)
+    .innerJoin(bookings, eq(bookingPayments.bookingId, bookings.id))
+    .where(
+      and(
+        // A sales day is never before the payment day.
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+        sql`${salesDay} >= ${startDay}`,
+        sql`${salesDay} < ${endDayExclusive}`,
+      ),
+    )
+    .groupBy(salesDay);
+
+  return new Map(rows.map((r) => [r.date, round2(parseFloat(r.total))]));
 }
 
 /**
@@ -191,10 +233,18 @@ export interface DayBookingPayment {
   earlierPayments: { date: string; amount: number; modes: string[] }[];
   /** Still owed at the end of this day (total − everything paid up to it). */
   balanceAfter: number;
+  /** Booking status now, e.g. "cancelled" for a forfeited deposit. */
+  status: string;
+  /**
+   * What this booking adds to the day's sales (Total paid): 0 for an advance
+   * for a later session; on the session day, everything paid up to it.
+   */
+  counted: number;
   /**
    * Listed only because this is the session day and it was paid in advance:
-   * nothing was collected for it today (`amount` is 0), so it adds nothing to
-   * the day's sales. A session-day payment (add-ons, balance) is a normal row.
+   * nothing was collected for it today (`amount` is 0), but what was paid
+   * before counts in today's sales (`counted`). A session-day payment
+   * (add-ons, balance) is a normal row.
    */
   sessionOnly?: boolean;
 }
@@ -216,7 +266,8 @@ export async function loadDailyBookingPayments(
       client: clients.name,
       packageName: packages.name,
       bookingTotal: bookings.amountTotal,
-      sessionDate: sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`,
+      status: bookings.status,
+      sessionDate: sessionDay,
       amount: sql<string>`SUM(${bookingPayments.amount})`,
       firstPaidAt: sql<string>`MIN(${bookingPayments.paidAt})`,
     })
@@ -302,7 +353,7 @@ export async function loadDailyBookingPayments(
     const amount = parseFloat(r.amount);
     const byMode = byModeFor.get(`${r.date}|${r.bookingId}`) ?? [];
     if (byMode.length === 0) continue;
-    const paidBefore = paidBeforeDay(r.bookingId, r.date);
+    const paidBefore = round2(paidBeforeDay(r.bookingId, r.date));
     const list = byDay.get(r.date) ?? [];
     list.push({
       date: r.date,
@@ -314,9 +365,11 @@ export async function loadDailyBookingPayments(
       byMode,
       bookingTotal: parseFloat(r.bookingTotal),
       sessionDate: r.sessionDate,
-      paidBefore: round2(paidBefore),
+      paidBefore,
       earlierPayments: earlierDays(r.bookingId, r.date).filter((h) => Math.abs(h.amount) >= 0.005),
       balanceAfter: round2(parseFloat(r.bookingTotal) - paidBefore - amount),
+      status: r.status,
+      counted: salesCountedOn({ amount, paidBefore, sessionDate: r.sessionDate }, r.date),
     });
     byDay.set(r.date, list);
   }
@@ -325,22 +378,23 @@ export async function loadDailyBookingPayments(
 
 /**
  * Sessions in [startDay, endDayExclusive) that were paid (in part or in full)
- * on an earlier day, keyed by session day, so the audit can list them on the
- * day of the shoot without counting them as that day's sales. Amount 0;
- * `earlierPayments` holds what was paid before. Cancelled and rebooked
- * bookings are left out (they have no session that day).
+ * on an earlier day, keyed by session day: what was paid before counts in the
+ * session day's sales (`counted`). Amount 0 (nothing collected that day);
+ * `earlierPayments` holds what was paid before. Every status is included,
+ * like `loadDailySales`: a cancelled or rebooked booking's non-refundable
+ * deposit counts on its original session day.
  */
 export async function loadPrepaidSessions(
   startDay: string,
   endDayExclusive: string,
 ): Promise<Map<string, DayBookingPayment[]>> {
-  const sessionDay = sql<string>`to_char(${bookings.startsAt} AT TIME ZONE ${sql.raw(`'${PH_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
   const sessions = await db
     .select({
       bookingId: bookings.id,
       client: clients.name,
       packageName: packages.name,
       bookingTotal: bookings.amountTotal,
+      status: bookings.status,
       sessionDate: sessionDay,
     })
     .from(bookings)
@@ -350,7 +404,6 @@ export async function loadPrepaidSessions(
       and(
         gte(bookings.startsAt, phStart(startDay)),
         lt(bookings.startsAt, phStart(endDayExclusive)),
-        sql`${bookings.status} NOT IN ('cancelled','rebooked')`,
       ),
     )
     .orderBy(bookings.startsAt);
@@ -386,7 +439,7 @@ export async function loadPrepaidSessions(
       .filter((h) => Math.abs(h.amount) >= 0.005)
       .sort((a, b) => a.date.localeCompare(b.date));
     const paidBefore = round2(earlierPayments.reduce((sum, h) => sum + h.amount, 0));
-    if (paidBefore < 0.01) continue;
+    if (Math.abs(paidBefore) < 0.005) continue;
     const total = parseFloat(x.bookingTotal);
     const list = byDay.get(x.sessionDate) ?? [];
     list.push({
@@ -402,6 +455,8 @@ export async function loadPrepaidSessions(
       paidBefore,
       earlierPayments,
       balanceAfter: round2(total - paidBefore),
+      status: x.status,
+      counted: paidBefore,
       sessionOnly: true,
     });
     byDay.set(x.sessionDate, list);

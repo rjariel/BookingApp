@@ -178,6 +178,9 @@ export const addons = pgTable('addons', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
   price: numeric('price', { precision: 10, scale: 2 }).notNull().default('0'),
+  // When set, the add-on costs this % of the booking's package price instead of
+  // `price` (e.g. 50 for the rescheduling fee). Priced when added to a booking.
+  pricePercent: numeric('price_percent', { precision: 5, scale: 2 }),
   // NULL = global add-on; set = custom add-on for that package
   packageId: uuid('package_id').references(() => packages.id, { onDelete: 'cascade' }),
   active: boolean('active').notNull().default(true),

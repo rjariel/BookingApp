@@ -9,6 +9,7 @@ import {
   type SubmittedBooking,
   submitOnlineBooking,
 } from '../actions';
+import MonthCalendar from './MonthCalendar';
 
 type PackageOption = {
   id: string;
@@ -104,6 +105,39 @@ function UnavailableNote({ duration }: { duration: string }) {
   );
 }
 
+const fmtShortDateIntl = new Intl.DateTimeFormat('en-PH', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+/** "Fri, Dec 11" for a "YYYY-MM-DD" date. */
+function fmtShortDate(date: string): string {
+  return fmtShortDateIntl.format(new Date(`${date}T00:00:00Z`));
+}
+
+/** "YYYY-MM-DD" plus one day (UTC math, so the device's zone can't shift it). */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * After a tap, bring the next step into view if it's still below the fold,
+ * so phone users don't have to hunt for it. Pointer only (not keyboard), and
+ * no animation for people who prefer reduced motion.
+ */
+function revealIfBelow(el: HTMLElement | null) {
+  if (!el) return;
+  if (el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Let the selection paint first.
+  requestAnimationFrame(() =>
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }),
+  );
+}
+
 function ClockIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" className="size-3.5 shrink-0" aria-hidden="true">
@@ -133,7 +167,13 @@ function StepNumber({ n }: { n: number }) {
 export default function BookingRequestForm({ packages, minDate, maxDate }: Props) {
   const ids = useId();
   const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
-  const [date, setDate] = useState('');
+  // Start on today so times show as soon as a package is picked (one tap less).
+  const [date, setDate] = useState(minDate);
+  // Until the client picks a day themselves, skip ahead past days with no open times.
+  const dateTouched = useRef(false);
+  const step1Ref = useRef<HTMLFieldSetElement>(null);
+  const step2Ref = useRef<HTMLFieldSetElement>(null);
+  const step3Ref = useRef<HTMLFieldSetElement>(null);
   const [times, setTimes] = useState<StartTimeChoice[] | null>(null);
   const [timesVersion, setTimesVersion] = useState(0); // bump to reload times
   const [timesError, setTimesError] = useState<string | null>(null);
@@ -161,8 +201,13 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     getStartTimes(date, packageId)
       .then((res) => {
         if (cancelled) return;
-        if (res.ok) setTimes(res.data);
-        else setTimesError(res.error);
+        if (!res.ok) return setTimesError(res.error);
+        const anyOpen = res.data.some((t) => t.status === 'open');
+        if (!anyOpen && !dateTouched.current && date < maxDate) {
+          setDate(nextDay(date)); // e.g. it's late in the day: try tomorrow
+          return;
+        }
+        setTimes(res.data);
       })
       .catch(() => {
         if (!cancelled) setTimesError('Couldn’t load times. Check your connection and try again.');
@@ -173,7 +218,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     return () => {
       cancelled = true;
     };
-  }, [packageId, date, timesVersion]);
+  }, [packageId, date, timesVersion, maxDate]);
 
   async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -258,11 +303,16 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6" noValidate>
+    // Bottom padding keeps the sticky summary bar from covering the Send button.
+    <form
+      onSubmit={onSubmit}
+      className={`flex flex-col gap-6 ${selected ? 'pb-24' : ''}`}
+      noValidate
+    >
       <ChildrenRule />
 
       {/* 1. Package */}
-      <fieldset>
+      <fieldset ref={step1Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={1} /> Choose a package
         </legend>
@@ -273,6 +323,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             // just a visual cue and turns into "Selected" on the chosen card.
             <label
               key={p.id}
+              onPointerUp={() => revealIfBelow(step2Ref.current)}
               className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-black has-checked:ring-4 has-checked:ring-yellow-300 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-yellow-300 dark:has-checked:ring-yellow-300/60"
             >
               <input
@@ -341,24 +392,24 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 2. Date & time */}
-      <fieldset>
+      <fieldset ref={step2Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={2} /> Pick a date and time
         </legend>
-        <label htmlFor={`${ids}-date`} className={labelCls}>
-          Date
-        </label>
-        <input
-          id={`${ids}-date`}
-          type="date"
+        <p className={labelCls}>Date</p>
+        <MonthCalendar
+          value={date}
+          onChange={(d) => {
+            dateTouched.current = true;
+            setDate(d);
+          }}
           min={minDate}
           max={maxDate}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          disabled={!packageId}
-          className={`${inputCls} disabled:opacity-50`}
+          label="Date"
         />
-        {!packageId && <p className="mt-1.5 text-sm text-zinc-500">Choose a package first.</p>}
+        {!packageId && (
+          <p className="mt-3 text-sm text-zinc-500">Choose a package above to see open times.</p>
+        )}
 
         <div className="mt-4" aria-live="polite">
           {loadingTimes && <p className="text-sm text-zinc-500">Checking available times…</p>}
@@ -381,6 +432,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   const time = fmtTime.format(new Date(t.startsAt));
                   return (
                     <label
+                      onPointerUp={open ? () => revealIfBelow(step3Ref.current) : undefined}
                       key={t.startsAt}
                       className={
                         open
@@ -417,7 +469,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 3. Details */}
-      <fieldset className="flex flex-col gap-4">
+      <fieldset ref={step3Ref} className="flex scroll-mt-4 flex-col gap-4">
         <legend className={legendCls}>
           <StepNumber n={3} /> Your details
         </legend>
@@ -565,6 +617,50 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Your booking is confirmed once we’ve checked your payment.
         </p>
       </div>
+
+      {/* Sticky summary: what they picked, always in view once a package is chosen. */}
+      {selected && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-black/95 text-white backdrop-blur pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4">
+            <div className="min-w-0 flex-1" aria-live="polite">
+              <p className="flex items-baseline gap-2">
+                <span className="truncate text-sm font-semibold uppercase tracking-wide">
+                  {selected.name}
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-yellow-300">
+                  {peso(parseFloat(selected.price))}
+                </span>
+              </p>
+              <p className="flex items-center gap-1 truncate text-xs text-zinc-300">
+                <ClockIcon />
+                <span className="truncate">
+                  {durationText(selected.durationMin)}
+                  {' · '}
+                  {startsAt
+                    ? `${fmtShortDate(date)}, ${fmtTime.format(new Date(startsAt))}`
+                    : date
+                      ? `${fmtShortDate(date)} · pick a time`
+                      : 'pick a date and time'}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                step1Ref.current?.scrollIntoView({
+                  behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'auto'
+                    : 'smooth',
+                  block: 'start',
+                })
+              }
+              className="shrink-0 rounded-lg border border-zinc-600 px-3 py-1.5 text-xs font-medium text-white hover:border-yellow-300 hover:text-yellow-300"
+            >
+              Change
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

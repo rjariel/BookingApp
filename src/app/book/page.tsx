@@ -43,7 +43,7 @@ export default async function BookPage() {
   const today = phDateStr();
 
   return (
-    <main className="mx-auto w-full max-w-xl px-4 pt-10 pb-16">
+    <main className="mx-auto w-full max-w-2xl px-4 pt-10 pb-16">
       <header className="mb-8 flex flex-col gap-1">
         <div className="flex items-center gap-2.5">
           {studio.logoUrl && (

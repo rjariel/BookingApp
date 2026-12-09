@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import MonthCalendar from '@/components/MonthCalendar';
-import { compressImage } from '@/lib/compress-image';
+import { STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
 import {
   getStartTimes,
   type StartTimeChoice,
@@ -74,6 +74,40 @@ function ChildrenRule() {
         must be accompanied by a paying adult and must book at least the{' '}
         <span className="font-semibold">Duo</span> package.
       </p>
+    </div>
+  );
+}
+
+/** Receipt upload is off for now: clients send the GCash screenshot on Facebook. */
+function FacebookReceiptNote() {
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
+      >
+        !
+      </span>
+      <div className="flex flex-col items-start gap-2.5 text-sm">
+        <p>
+          <span className="font-semibold">Send your payment screenshot.</span> After paying by
+          GCash, message a screenshot of the payment to our Facebook page so we can confirm your
+          booking.
+        </p>
+        <a
+          href={STUDIO_FACEBOOK_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
+        >
+          Open our Facebook page
+          <span aria-hidden="true">↗</span>
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      </div>
     </div>
   );
 }
@@ -179,9 +213,6 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   const [timesError, setTimesError] = useState<string | null>(null);
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [startsAt, setStartsAt] = useState('');
-  const [receipt, setReceipt] = useState('');
-  const [receiptError, setReceiptError] = useState<string | null>(null);
-  const [readingReceipt, setReadingReceipt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<SubmittedBooking | null>(null);
   const [submitting, startSubmit] = useTransition();
@@ -220,25 +251,6 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     };
   }, [packageId, date, timesVersion, maxDate]);
 
-  async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    setReceipt('');
-    setReceiptError(null);
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setReceiptError('Upload an image (a screenshot of the GCash receipt works best).');
-      return;
-    }
-    setReadingReceipt(true);
-    try {
-      setReceipt(await compressImage(file));
-    } catch {
-      setReceiptError('We couldn’t read that image. Try a JPG or PNG screenshot.');
-    } finally {
-      setReadingReceipt(false);
-    }
-  }
-
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -249,14 +261,11 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     };
     if (!packageId) return showError('Pick a package.');
     if (!startsAt) return showError('Pick a date and time.');
-    if (!receipt) return showError('Upload your GCash receipt.');
 
     const fd = new FormData(form);
-    fd.delete('receiptFile'); // the original file stays on the phone; we send the shrunk copy
     fd.set('packageId', packageId);
     fd.set('date', date);
     fd.set('startsAt', startsAt);
-    fd.set('receipt', receipt);
 
     startSubmit(async () => {
       try {
@@ -285,8 +294,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Booking request sent
         </h2>
         <p className="mt-1 text-sm text-emerald-900/80 dark:text-emerald-200/80">
-          We’ve received your request and your GCash receipt. Your slot is held while we check the
-          payment, and we’ll contact you to confirm.
+          We’ve received your request. Your slot is held while we check the payment, and we’ll
+          contact you to confirm.
         </p>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-emerald-900/70 dark:text-emerald-200/70">Package</dt>
@@ -295,9 +304,10 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           <dd className="font-medium">
             {done.date}, {done.time}
           </dd>
-          <dt className="text-emerald-900/70 dark:text-emerald-200/70">Amount sent</dt>
-          <dd className="font-medium">{peso(done.amount)}</dd>
         </dl>
+        <div className="mt-4">
+          <FacebookReceiptNote />
+        </div>
       </div>
     );
   }
@@ -536,10 +546,10 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         </div>
       </fieldset>
 
-      {/* 4. Payment */}
+      {/* 4. Payment — receipt upload is off for now; screenshots go to Facebook. */}
       <fieldset className="flex flex-col gap-4">
         <legend className={legendCls}>
-          <StepNumber n={4} /> Upload your GCash receipt
+          <StepNumber n={4} /> Send your GCash payment
         </legend>
         {selected && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -547,52 +557,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             studio.
           </p>
         )}
-        <div>
-          <label htmlFor={`${ids}-amount`} className={labelCls}>
-            Amount you sent (₱)
-          </label>
-          <input
-            id={`${ids}-amount`}
-            name="amount"
-            type="number"
-            inputMode="decimal"
-            min="1"
-            step="0.01"
-            required
-            className={`${inputCls} sm:max-w-48`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${ids}-receipt`} className={labelCls}>
-            GCash receipt
-          </label>
-          <input
-            id={`${ids}-receipt`}
-            name="receiptFile"
-            type="file"
-            accept="image/*"
-            onChange={onReceiptChange}
-            aria-describedby={`${ids}-receipt-help`}
-            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-black file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 dark:text-zinc-400 dark:file:bg-yellow-300 dark:file:text-black"
-          />
-          <p id={`${ids}-receipt-help`} className="mt-1.5 text-sm text-zinc-500">
-            A screenshot of the GCash confirmation screen.
-          </p>
-          <div aria-live="polite">
-            {readingReceipt && <p className="mt-2 text-sm text-zinc-500">Preparing image…</p>}
-            {receiptError && (
-              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{receiptError}</p>
-            )}
-          </div>
-          {receipt && (
-            // biome-ignore lint/performance/noImgElement: local preview of a data URL
-            <img
-              src={receipt}
-              alt="Your GCash receipt"
-              className="mt-3 max-h-72 rounded-lg border border-zinc-200 object-contain dark:border-zinc-800"
-            />
-          )}
-        </div>
+        <FacebookReceiptNote />
       </fieldset>
 
       <div className="flex flex-col gap-3">
@@ -608,7 +573,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         )}
         <button
           type="submit"
-          disabled={submitting || readingReceipt}
+          disabled={submitting}
           className="rounded-lg bg-black px-4 py-3 text-base font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
         >
           {submitting ? 'Sending…' : 'Send booking request'}

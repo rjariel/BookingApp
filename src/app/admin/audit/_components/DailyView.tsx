@@ -2,7 +2,7 @@
 
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
@@ -266,7 +266,7 @@ function DayDetail({
           </div>
         </section>
 
-        <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
+        <BookingPaymentList key={d.date} date={d.date} items={d.bookingPayments} total={d.income} />
 
         {/* Cash in the studio */}
         <section>
@@ -481,6 +481,9 @@ function Line({
   );
 }
 
+/** Bookings shown before "Show more", so the day card keeps a steady height. */
+const PAID_PREVIEW_COUNT = 4;
+
 /**
  * Who paid that day: one row per booking, adding up to Total paid. Sessions
  * that day paid in advance are listed too (`sessionOnly`, amount 0), so staff
@@ -496,6 +499,9 @@ function BookingPaymentList({
   items: AuditDay['bookingPayments'];
   total: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const hiddenCount = Math.max(0, items.length - PAID_PREVIEW_COUNT);
+  const shown = expanded ? items : items.slice(0, PAID_PREVIEW_COUNT);
   return (
     <section>
       <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -509,8 +515,11 @@ function BookingPaymentList({
       {items.length === 0 ? (
         <p className="text-sm text-zinc-400">No booking payments this day.</p>
       ) : (
-        <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-          {items.map((b) => (
+        <ul
+          id={`paid-list-${date}`}
+          className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
+        >
+          {shown.map((b) => (
             <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
                 <p className="flex min-w-0 items-center gap-1.5">
@@ -563,6 +572,21 @@ function BookingPaymentList({
               </div>
             </li>
           ))}
+          {hiddenCount > 0 && (
+            <li className="py-1.5">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                aria-controls={`paid-list-${date}`}
+                className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+              >
+                {expanded
+                  ? 'Show fewer'
+                  : `Show ${hiddenCount} more booking${hiddenCount === 1 ? '' : 's'}`}
+              </button>
+            </li>
+          )}
           <li className="flex items-center justify-between gap-4 pt-2 font-medium text-zinc-800 dark:text-zinc-200">
             <span>Total paid</span>
             <span className={toneFor(total, TONE.total)}>{fmt(total)}</span>

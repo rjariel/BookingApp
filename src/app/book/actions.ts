@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { db } from '@/db';
 import { activityLog, bookingReceipts, bookings, clients, packages } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { loadBookableStartTimes } from '@/lib/online-availability';
+import type { StartTimeStatus } from '@/lib/availability';
+import { loadBookableStartTimes, loadStartTimeOptions } from '@/lib/online-availability';
 import {
   BOOKING_REQUESTS_PER_HOUR,
   checkReceiptDataUrl,
@@ -43,10 +44,12 @@ async function loadPublicPackage(packageId: string) {
 
 // ── getStartTimes ──────────────────────────────────────────────────────
 
+export type StartTimeChoice = { startsAt: string; status: StartTimeStatus };
+
 export async function getStartTimes(
   date: string,
   packageId: string,
-): Promise<PublicResult<string[]>> {
+): Promise<PublicResult<StartTimeChoice[]>> {
   const settings = await getOnlineBookingSettings();
   if (!settings.enabled) return { ok: false, error: CLOSED };
   if (!isBookableDate(date, phDateStr())) return { ok: false, error: 'Pick a valid date.' };
@@ -57,8 +60,11 @@ export async function getStartTimes(
   const pkg = await loadPublicPackage(packageId);
   if (!pkg) return { ok: false, error: 'That package is no longer available.' };
 
-  const starts = await loadBookableStartTimes(db, date, pkg.durationMin);
-  return { ok: true, data: starts.map((d) => d.toISOString()) };
+  const options = await loadStartTimeOptions(db, date, pkg.durationMin);
+  return {
+    ok: true,
+    data: options.map((o) => ({ startsAt: o.startsAt.toISOString(), status: o.status })),
+  };
 }
 
 // ── submitOnlineBooking ────────────────────────────────────────────────

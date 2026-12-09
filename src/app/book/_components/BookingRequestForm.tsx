@@ -3,7 +3,12 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { compressImage } from '@/lib/compress-image';
-import { getStartTimes, type SubmittedBooking, submitOnlineBooking } from '../actions';
+import {
+  getStartTimes,
+  type StartTimeChoice,
+  type SubmittedBooking,
+  submitOnlineBooking,
+} from '../actions';
 
 type PackageOption = {
   id: string;
@@ -87,7 +92,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   const ids = useId();
   const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
   const [date, setDate] = useState('');
-  const [times, setTimes] = useState<string[] | null>(null);
+  const [times, setTimes] = useState<StartTimeChoice[] | null>(null);
   const [timesVersion, setTimesVersion] = useState(0); // bump to reload times
   const [timesError, setTimesError] = useState<string | null>(null);
   const [loadingTimes, setLoadingTimes] = useState(false);
@@ -310,8 +315,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         <div className="mt-4" aria-live="polite">
           {loadingTimes && <p className="text-sm text-zinc-500">Checking available times…</p>}
           {timesError && <p className="text-sm text-red-600 dark:text-red-400">{timesError}</p>}
-          {times && times.length === 0 && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {times && !times.some((t) => t.status === 'open') && (
+            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
               No times left on this day for a {selected ? durationText(selected.durationMin) : ''}{' '}
               session. Please try another date.
             </p>
@@ -320,23 +325,48 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             <div role="radiogroup" aria-label="Start time">
               <p className={labelCls}>Start time</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {times.map((t) => (
-                  <label
-                    key={t}
-                    className="cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900"
-                  >
-                    <input
-                      type="radio"
-                      name="timeChoice"
-                      value={t}
-                      checked={startsAt === t}
-                      onChange={() => setStartsAt(t)}
-                      className="sr-only"
-                    />
-                    {fmtTime.format(new Date(t))}
-                  </label>
-                ))}
+                {times.map((t) => {
+                  const open = t.status === 'open';
+                  const time = fmtTime.format(new Date(t.startsAt));
+                  return (
+                    <label
+                      key={t.startsAt}
+                      className={
+                        open
+                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900'
+                          : 'cursor-not-allowed rounded-lg border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600'
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="timeChoice"
+                        value={t.startsAt}
+                        checked={startsAt === t.startsAt}
+                        onChange={() => setStartsAt(t.startsAt)}
+                        disabled={!open}
+                        className="sr-only"
+                      />
+                      {open ? (
+                        time
+                      ) : (
+                        <>
+                          <span className="block line-through">{time}</span>
+                          <span className="block text-[11px] leading-tight">
+                            {t.status === 'booked' ? 'Booked' : 'Unavailable'}
+                          </span>
+                        </>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
+              {times.some((t) => t.status === 'unavailable') && (
+                <p className="mt-2 text-xs text-zinc-500">
+                  “Unavailable” times are free, but a{' '}
+                  {selected ? durationText(selected.durationMin) : ''} session would run into
+                  another booking.
+                </p>
+              )}
             </div>
           )}
         </div>

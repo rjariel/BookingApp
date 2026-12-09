@@ -300,10 +300,10 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 )}
                 {/* Name and price over the photo, on an 80% black bar. */}
                 <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/80 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
-                  <span className="min-w-0 truncate text-sm font-semibold sm:text-base">
+                  <span className="min-w-0 text-xs font-semibold uppercase leading-tight sm:text-base sm:tracking-wide">
                     {p.name}
                   </span>
-                  <span className="shrink-0 whitespace-nowrap text-sm font-semibold sm:text-base">
+                  <span className="shrink-0 whitespace-nowrap text-xs font-semibold sm:text-base">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>

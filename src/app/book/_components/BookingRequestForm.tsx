@@ -283,36 +283,40 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 onChange={() => setPackageId(p.id)}
                 className="sr-only"
               />
-              {p.imageUrl ? (
-                // Resized by Next's image optimizer to the card's width.
-                // Shown whole (contain) on black, so nothing is cropped.
-                <Image
-                  src={p.imageUrl}
-                  alt={`Sample of the ${p.name} package`}
-                  width={800}
-                  height={600}
-                  sizes="(min-width: 640px) 336px, 50vw"
-                  className="aspect-[4/3] w-full bg-black object-contain"
-                />
-              ) : (
-                <span aria-hidden="true" className="aspect-[4/3] w-full bg-black" />
-              )}
-              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
-                <span className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                  <span className="text-sm font-semibold leading-snug sm:text-base">{p.name}</span>
-                  <span className="whitespace-nowrap font-semibold sm:text-lg">
+              <span className="relative block">
+                {p.imageUrl ? (
+                  // Resized by Next's image optimizer to the card's width.
+                  // Shown whole (contain) on black, so nothing is cropped.
+                  <Image
+                    src={p.imageUrl}
+                    alt={`Sample of the ${p.name} package`}
+                    width={800}
+                    height={600}
+                    sizes="(min-width: 640px) 336px, 50vw"
+                    className="aspect-[4/3] w-full bg-black object-contain"
+                  />
+                ) : (
+                  <span aria-hidden="true" className="block aspect-[4/3] w-full bg-black" />
+                )}
+                {/* Name and price over the photo, on a 50% black bar. */}
+                <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/50 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
+                  <span className="min-w-0 truncate text-sm font-semibold sm:text-base">
+                    {p.name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-sm font-semibold sm:text-base">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>
-                <span className="flex items-center gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
-                  <ClockIcon />
-                  {durationText(p.durationMin)}
-                </span>
-                {detailLines(p.details).length > 0 && (
-                  <span className="line-clamp-2 text-xs text-zinc-500 sm:text-sm">
-                    {detailLines(p.details).join(' · ')}
+              </span>
+              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
+                <span className="flex items-start gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
+                  <span className="mt-px">
+                    <ClockIcon />
                   </span>
-                )}
+                  <span className="line-clamp-2">
+                    {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
+                  </span>
+                </span>
                 <span aria-hidden="true" className="mt-auto pt-2">
                   <span className="flex items-center justify-center gap-1 rounded-lg border border-black bg-black py-1.5 text-sm font-semibold text-white transition-colors group-hover:bg-zinc-800 group-has-checked:bg-yellow-300 group-has-checked:text-black dark:border-white dark:bg-white dark:text-black dark:group-hover:bg-zinc-200 dark:group-has-checked:border-yellow-300 dark:group-has-checked:bg-yellow-300">
                     <span className="group-has-checked:hidden">Choose</span>

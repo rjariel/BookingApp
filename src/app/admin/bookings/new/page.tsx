@@ -2,8 +2,10 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { addons, clients, packageAddons, packages, paymentModes } from '@/db/schema';
+import { addons, clients, packageAddons, packageImages, packages, paymentModes } from '@/db/schema';
+import { packageImageUrl } from '@/lib/package-image';
 import { requireModule } from '@/lib/permissions';
+import { phDateStr } from '@/lib/timezone';
 import BookingForm from '../_components/BookingForm';
 import { createBooking } from '../actions';
 
@@ -22,10 +24,19 @@ export default async function NewBookingPage() {
         name: packages.name,
         price: packages.price,
         durationMin: packages.durationMin,
+        details: packages.details,
+        imageUpdatedAt: packageImages.updatedAt,
       })
       .from(packages)
+      .leftJoin(packageImages, eq(packageImages.packageId, packages.id))
       .where(eq(packages.active, true))
-      .orderBy(asc(packages.name)),
+      .orderBy(asc(packages.price), asc(packages.name))
+      .then((rows) =>
+        rows.map(({ imageUpdatedAt, ...p }) => ({
+          ...p,
+          imageUrl: imageUpdatedAt ? packageImageUrl(p.id, imageUpdatedAt) : null,
+        })),
+      ),
     db
       .select({ id: paymentModes.id, name: paymentModes.name })
       .from(paymentModes)
@@ -96,6 +107,7 @@ export default async function NewBookingPage() {
         packages={packageList}
         addonsMap={addonsMap}
         paymentModes={modeList}
+        today={phDateStr()}
         action={handleCreate}
       />
     </div>

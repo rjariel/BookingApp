@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import MonthCalendar from '@/components/MonthCalendar';
 import { compressImage } from '@/lib/compress-image';
 import {
   getStartTimes,
@@ -60,11 +61,11 @@ function ChildrenRule() {
   return (
     <div
       role="note"
-      className="flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
     >
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
       >
         !
       </span>
@@ -82,11 +83,11 @@ function UnavailableNote({ duration }: { duration: string }) {
   return (
     <div
       role="note"
-      className="mb-3 flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+      className="mb-3 flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
     >
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
       >
         !
       </span>
@@ -101,6 +102,39 @@ function UnavailableNote({ duration }: { duration: string }) {
         </p>
       </div>
     </div>
+  );
+}
+
+const fmtShortDateIntl = new Intl.DateTimeFormat('en-PH', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+/** "Fri, Dec 11" for a "YYYY-MM-DD" date. */
+function fmtShortDate(date: string): string {
+  return fmtShortDateIntl.format(new Date(`${date}T00:00:00Z`));
+}
+
+/** "YYYY-MM-DD" plus one day (UTC math, so the device's zone can't shift it). */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * After a tap, bring the next step into view if it's still below the fold,
+ * so phone users don't have to hunt for it. Pointer only (not keyboard), and
+ * no animation for people who prefer reduced motion.
+ */
+function revealIfBelow(el: HTMLElement | null) {
+  if (!el) return;
+  if (el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Let the selection paint first.
+  requestAnimationFrame(() =>
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }),
   );
 }
 
@@ -123,7 +157,7 @@ function StepNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+      className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-semibold text-yellow-300 dark:bg-yellow-300 dark:text-black"
     >
       {n}
     </span>
@@ -133,7 +167,13 @@ function StepNumber({ n }: { n: number }) {
 export default function BookingRequestForm({ packages, minDate, maxDate }: Props) {
   const ids = useId();
   const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
-  const [date, setDate] = useState('');
+  // Start on today so times show as soon as a package is picked (one tap less).
+  const [date, setDate] = useState(minDate);
+  // Until the client picks a day themselves, skip ahead past days with no open times.
+  const dateTouched = useRef(false);
+  const step1Ref = useRef<HTMLFieldSetElement>(null);
+  const step2Ref = useRef<HTMLFieldSetElement>(null);
+  const step3Ref = useRef<HTMLFieldSetElement>(null);
   const [times, setTimes] = useState<StartTimeChoice[] | null>(null);
   const [timesVersion, setTimesVersion] = useState(0); // bump to reload times
   const [timesError, setTimesError] = useState<string | null>(null);
@@ -161,8 +201,13 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     getStartTimes(date, packageId)
       .then((res) => {
         if (cancelled) return;
-        if (res.ok) setTimes(res.data);
-        else setTimesError(res.error);
+        if (!res.ok) return setTimesError(res.error);
+        const anyOpen = res.data.some((t) => t.status === 'open');
+        if (!anyOpen && !dateTouched.current && date < maxDate) {
+          setDate(nextDay(date)); // e.g. it's late in the day: try tomorrow
+          return;
+        }
+        setTimes(res.data);
       })
       .catch(() => {
         if (!cancelled) setTimesError('Couldn’t load times. Check your connection and try again.');
@@ -173,7 +218,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     return () => {
       cancelled = true;
     };
-  }, [packageId, date, timesVersion]);
+  }, [packageId, date, timesVersion, maxDate]);
 
   async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -258,11 +303,16 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6" noValidate>
+    // Bottom padding keeps the sticky summary bar from covering the Send button.
+    <form
+      onSubmit={onSubmit}
+      className={`flex flex-col gap-6 ${selected ? 'pb-24' : ''}`}
+      noValidate
+    >
       <ChildrenRule />
 
       {/* 1. Package */}
-      <fieldset>
+      <fieldset ref={step1Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={1} /> Choose a package
         </legend>
@@ -273,7 +323,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             // just a visual cue and turns into "Selected" on the chosen card.
             <label
               key={p.id}
-              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-zinc-900 has-checked:ring-2 has-checked:ring-zinc-900 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-zinc-100 dark:has-checked:ring-zinc-100"
+              onPointerUp={() => revealIfBelow(step2Ref.current)}
+              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-black has-checked:ring-4 has-checked:ring-yellow-300 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-yellow-300 dark:has-checked:ring-yellow-300/60"
             >
               <input
                 type="radio"
@@ -283,41 +334,42 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 onChange={() => setPackageId(p.id)}
                 className="sr-only"
               />
-              {p.imageUrl ? (
-                // Resized by Next's image optimizer to the card's width.
-                // Cropped to 4:3, biased upward so faces stay in frame.
-                <Image
-                  src={p.imageUrl}
-                  alt={`Sample of the ${p.name} package`}
-                  width={800}
-                  height={600}
-                  sizes="(min-width: 640px) 336px, 50vw"
-                  className="aspect-[4/3] w-full bg-zinc-100 object-cover object-[50%_25%] dark:bg-zinc-900"
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="aspect-[4/3] w-full bg-zinc-100 dark:bg-zinc-900"
-                />
-              )}
-              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
-                <span className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                  <span className="text-sm font-semibold leading-snug sm:text-base">{p.name}</span>
-                  <span className="whitespace-nowrap font-semibold sm:text-lg">
+              <span className="relative block">
+                {p.imageUrl ? (
+                  // Resized by Next's image optimizer to the card's width.
+                  // Shown whole (contain) on black, so nothing is cropped.
+                  <Image
+                    src={p.imageUrl}
+                    alt={`Sample of the ${p.name} package`}
+                    width={800}
+                    height={534}
+                    sizes="(min-width: 640px) 336px, 50vw"
+                    className="aspect-[3/2] w-full bg-black object-contain"
+                  />
+                ) : (
+                  <span aria-hidden="true" className="block aspect-[3/2] w-full bg-black" />
+                )}
+                {/* Name and price over the photo, on an 80% black bar. */}
+                <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/80 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
+                  <span className="min-w-0 text-xs font-semibold uppercase leading-tight sm:text-base sm:tracking-wide">
+                    {p.name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-xs font-semibold sm:text-base">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>
-                <span className="flex items-center gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
-                  <ClockIcon />
-                  {durationText(p.durationMin)}
-                </span>
-                {detailLines(p.details).length > 0 && (
-                  <span className="line-clamp-2 text-xs text-zinc-500 sm:text-sm">
-                    {detailLines(p.details).join(' · ')}
+              </span>
+              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
+                <span className="flex items-start gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
+                  <span className="mt-px">
+                    <ClockIcon />
                   </span>
-                )}
+                  <span className="line-clamp-2">
+                    {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
+                  </span>
+                </span>
                 <span aria-hidden="true" className="mt-auto pt-2">
-                  <span className="flex items-center justify-center gap-1 rounded-lg border border-zinc-300 py-1.5 text-sm font-medium text-zinc-800 transition-colors group-hover:border-zinc-500 group-has-checked:border-zinc-900 group-has-checked:bg-zinc-900 group-has-checked:text-white dark:border-zinc-700 dark:text-zinc-200 dark:group-has-checked:border-zinc-100 dark:group-has-checked:bg-zinc-100 dark:group-has-checked:text-zinc-900">
+                  <span className="flex items-center justify-center gap-1 rounded-lg border border-black bg-black py-1.5 text-sm font-semibold text-white transition-colors group-hover:bg-zinc-800 group-has-checked:bg-yellow-300 group-has-checked:text-black dark:border-white dark:bg-white dark:text-black dark:group-hover:bg-zinc-200 dark:group-has-checked:border-yellow-300 dark:group-has-checked:bg-yellow-300">
                     <span className="group-has-checked:hidden">Choose</span>
                     <span className="hidden items-center gap-1 group-has-checked:inline-flex">
                       <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
@@ -340,24 +392,24 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 2. Date & time */}
-      <fieldset>
+      <fieldset ref={step2Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={2} /> Pick a date and time
         </legend>
-        <label htmlFor={`${ids}-date`} className={labelCls}>
-          Date
-        </label>
-        <input
-          id={`${ids}-date`}
-          type="date"
+        <p className={labelCls}>Date</p>
+        <MonthCalendar
+          value={date}
+          onChange={(d) => {
+            dateTouched.current = true;
+            setDate(d);
+          }}
           min={minDate}
           max={maxDate}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          disabled={!packageId}
-          className={`${inputCls} disabled:opacity-50`}
+          label="Date"
         />
-        {!packageId && <p className="mt-1.5 text-sm text-zinc-500">Choose a package first.</p>}
+        {!packageId && (
+          <p className="mt-3 text-sm text-zinc-500">Choose a package above to see open times.</p>
+        )}
 
         <div className="mt-4" aria-live="polite">
           {loadingTimes && <p className="text-sm text-zinc-500">Checking available times…</p>}
@@ -380,10 +432,11 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   const time = fmtTime.format(new Date(t.startsAt));
                   return (
                     <label
+                      onPointerUp={open ? () => revealIfBelow(step3Ref.current) : undefined}
                       key={t.startsAt}
                       className={
                         open
-                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900'
+                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-black has-checked:bg-yellow-300 has-checked:font-semibold has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-yellow-300'
                           : 'cursor-not-allowed rounded-lg border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600'
                       }
                     >
@@ -416,7 +469,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 3. Details */}
-      <fieldset className="flex flex-col gap-4">
+      <fieldset ref={step3Ref} className="flex scroll-mt-4 flex-col gap-4">
         <legend className={legendCls}>
           <StepNumber n={3} /> Your details
         </legend>
@@ -520,7 +573,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             accept="image/*"
             onChange={onReceiptChange}
             aria-describedby={`${ids}-receipt-help`}
-            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90 dark:text-zinc-400 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-black file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 dark:text-zinc-400 dark:file:bg-yellow-300 dark:file:text-black"
           />
           <p id={`${ids}-receipt-help`} className="mt-1.5 text-sm text-zinc-500">
             A screenshot of the GCash confirmation screen.
@@ -556,7 +609,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         <button
           type="submit"
           disabled={submitting || readingReceipt}
-          className="rounded-lg bg-zinc-900 px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          className="rounded-lg bg-black px-4 py-3 text-base font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
         >
           {submitting ? 'Sending…' : 'Send booking request'}
         </button>
@@ -564,6 +617,50 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Your booking is confirmed once we’ve checked your payment.
         </p>
       </div>
+
+      {/* Sticky summary: what they picked, always in view once a package is chosen. */}
+      {selected && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-black/95 text-white backdrop-blur pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4">
+            <div className="min-w-0 flex-1" aria-live="polite">
+              <p className="flex items-baseline gap-2">
+                <span className="truncate text-sm font-semibold uppercase tracking-wide">
+                  {selected.name}
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-yellow-300">
+                  {peso(parseFloat(selected.price))}
+                </span>
+              </p>
+              <p className="flex items-center gap-1 truncate text-xs text-zinc-300">
+                <ClockIcon />
+                <span className="truncate">
+                  {durationText(selected.durationMin)}
+                  {' · '}
+                  {startsAt
+                    ? `${fmtShortDate(date)}, ${fmtTime.format(new Date(startsAt))}`
+                    : date
+                      ? `${fmtShortDate(date)} · pick a time`
+                      : 'pick a date and time'}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                step1Ref.current?.scrollIntoView({
+                  behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'auto'
+                    : 'smooth',
+                  block: 'start',
+                })
+              }
+              className="shrink-0 rounded-lg border border-zinc-600 px-3 py-1.5 text-xs font-medium text-white hover:border-yellow-300 hover:text-yellow-300"
+            >
+              Change
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

@@ -1,6 +1,8 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import Image from 'next/image';
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
+import MonthCalendar from '@/components/MonthCalendar';
 import { durationLabel, usesStudioTime } from '@/lib/booking-rules';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
@@ -8,7 +10,15 @@ import { type ActionResult, type DaySchedule, getDaySchedule } from '../actions'
 import OverpaymentConfirm from './OverpaymentConfirm';
 
 type Client = { id: string; name: string; phone: string | null; email: string | null };
-type Package = { id: string; name: string; price: string; durationMin: number };
+type Package = {
+  id: string;
+  name: string;
+  price: string;
+  durationMin: number;
+  details: string | null;
+  /** Sample photo (`/package-image/…`), or null. */
+  imageUrl: string | null;
+};
 type Addon = { id: string; name: string; price: string };
 type PaymentMode = { id: string; name: string };
 
@@ -17,6 +27,8 @@ type Props = {
   packages: Package[];
   addonsMap: Record<string, Addon[]>; // packageId -> addons[]
   paymentModes: PaymentMode[];
+  /** Today in PH time ("YYYY-MM-DD"), from the server. */
+  today: string;
   action: (formData: FormData) => Promise<ActionResult<{ id: string }>>;
 };
 
@@ -65,7 +77,16 @@ function realPhone(phone: string | null): string | null {
 
 // ── component ──────────────────────────────────────────────────────────
 
-export default function BookingForm({ clients, packages, addonsMap, paymentModes, action }: Props) {
+export default function BookingForm({
+  clients,
+  packages,
+  addonsMap,
+  paymentModes,
+  today,
+  action,
+}: Props) {
+  const dateRef = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   // Client — nothing is picked until staff choose, so a booking can't land on the wrong person.
   const [createNewClient, setCreateNewClient] = useState(clients.length === 0);
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -93,7 +114,7 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
   };
 
   // Date & time, in studio (PH) time.
-  const todayPh = phDateStr();
+  const todayPh = today || phDateStr();
   const [startDate, setStartDate] = useState(todayPh);
   const [startTime, setStartTime] = useState('');
   const startsAt = phInstant(startDate, startTime);
@@ -162,7 +183,11 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
       if (!createNewClient && !selectedClientId) {
         return { ok: false as const, error: 'Choose a client, or create a new one.' };
       }
+      if (!selectedPkgId) return { ok: false as const, error: 'Choose a package.' };
       if (!startsAt) return { ok: false as const, error: 'Pick a date and start time.' };
+      if (!formData.get('paymentModeId')) {
+        return { ok: false as const, error: 'Choose a payment method.' };
+      }
       formData.set('startsAt', startsAt.toISOString());
       formData.set('addonsJson', addonsJson);
       formData.set('itemsJson', '[]'); // Auto-deducted from package
@@ -174,6 +199,11 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
     },
     initialState,
   );
+
+  // Bring an error into view: on phones Create is in the bottom bar, far from the message.
+  useEffect(() => {
+    if (state && !state.ok) errorRef.current?.scrollIntoView({ block: 'center' });
+  }, [state]);
 
   function toggleAddon(addonId: string, checked: boolean) {
     setSelectedAddons((prev) => {
@@ -192,8 +222,15 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
 
   return (
     <form
-      action={formAction}
-      className="grid max-w-5xl items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]"
+      // Submit through onSubmit, not `action`: a form action makes React clear
+      // every field after each attempt, so one validation error would wipe the
+      // chosen package, payment method and typed details.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => formAction(fd));
+      }}
+      className={`grid max-w-5xl items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] ${selectedPkg ? 'pb-24 lg:pb-0' : ''}`}
     >
       <div className="space-y-8">
         {/* ── Client ────────────────────────────────────────────────── */}
@@ -275,26 +312,63 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
 
         {/* ── Package ───────────────────────────────────────────────── */}
         <section className={sectionCls}>
-          <h2 className={headingCls}>Package</h2>
-          <label className="block">
-            <span className={labelCls}>Package *</span>
-            <select
-              name="packageId"
-              value={selectedPkgId}
-              onChange={(e) => handlePackageChange(e.target.value)}
-              className={inputCls}
-              required
-            >
-              <option value="" disabled>
-                Choose a package…
-              </option>
-              {packages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {peso(parseFloat(p.price))} ({durationLabel(p.durationMin)})
-                </option>
-              ))}
-            </select>
-          </label>
+          <h2 className={headingCls}>Package *</h2>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {packages.map((p) => (
+              <label
+                key={p.id}
+                onPointerUp={() => revealIfBelow(dateRef.current)}
+                className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white transition hover:border-zinc-400 has-checked:border-black has-checked:ring-4 has-checked:ring-yellow-300 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-yellow-300 dark:has-checked:ring-yellow-300/60"
+              >
+                <input
+                  type="radio"
+                  name="packageId"
+                  value={p.id}
+                  checked={selectedPkgId === p.id}
+                  onChange={() => handlePackageChange(p.id)}
+                  className="sr-only"
+                />
+                <span className="relative block">
+                  {p.imageUrl ? (
+                    <Image
+                      src={p.imageUrl}
+                      alt=""
+                      width={600}
+                      height={400}
+                      sizes="(min-width: 640px) 220px, 50vw"
+                      className="aspect-[3/2] w-full bg-black object-contain"
+                    />
+                  ) : (
+                    <span aria-hidden="true" className="block aspect-[3/2] w-full bg-black" />
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/80 px-2.5 py-1.5 text-white">
+                    <span className="min-w-0 text-xs font-semibold uppercase leading-tight tracking-wide">
+                      {p.name}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-xs font-semibold">
+                      {peso(parseFloat(p.price))}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex flex-1 items-start justify-between gap-2 p-2">
+                  <span className="flex min-w-0 items-start gap-1 text-xs text-zinc-600 dark:text-zinc-400">
+                    <ClockIcon />
+                    <span className="line-clamp-2">
+                      {[durationLabel(p.durationMin), p.details?.split('\n')[0]?.trim()]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="hidden size-5 shrink-0 items-center justify-center rounded-full bg-yellow-300 text-black group-has-checked:flex"
+                  >
+                    <CheckIcon />
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
 
           {availableAddons.length > 0 && (
             <div>
@@ -340,113 +414,127 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
         </section>
 
         {/* ── Date & Time ───────────────────────────────────────────── */}
-        <section className={sectionCls}>
+        <section ref={dateRef} className={`${sectionCls} scroll-mt-4`}>
           <h2 className={headingCls}>Date &amp; time</h2>
 
-          <div className="grid grid-cols-2 gap-4">
-            <label className="block">
-              <span className={labelCls}>Date *</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className={inputCls}
-                required
-              />
-            </label>
-            <label className="block">
-              <span className={labelCls}>Time *</span>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className={inputCls}
-                required
-              />
-            </label>
-          </div>
-
-          {selectedPkg && !blocksTime && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              No studio time — this visit doesn&apos;t block the schedule.
-            </p>
-          )}
-
-          {!selectedPkg && (
-            <p className="text-sm text-zinc-500">Choose a package to see open times.</p>
-          )}
-
-          {blocksTime && scheduleError && (
-            <p className="text-sm text-red-600 dark:text-red-400">{scheduleError}</p>
-          )}
-
-          {blocksTime && schedule && schedule.options.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
             <div>
-              <p className="mb-2 text-xs text-zinc-500">
-                Pick an open time, or type any time above.
-              </p>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                {schedule.options.map((o) => {
-                  const value = phHHMM(new Date(o.startsAt));
-                  const label = fmtTime.format(new Date(o.startsAt));
-                  if (o.status !== 'open') {
-                    return (
-                      <div
-                        key={o.startsAt}
-                        className="rounded-md border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600"
-                      >
-                        <span className="block line-through">{label}</span>
-                        <span className="block text-[10px]">
-                          {o.status === 'booked' ? 'Booked' : 'Too short'}
-                        </span>
-                      </div>
-                    );
-                  }
-                  const active = startTime === value;
-                  return (
-                    <button
-                      key={o.startsAt}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setStartTime(value)}
-                      className={`rounded-md border py-2 text-center text-sm font-medium transition-colors ${
-                        active
-                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
-                          : 'border-zinc-200 text-zinc-800 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+              <p className={labelCls}>Date *</p>
+              <MonthCalendar
+                value={startDate}
+                onChange={setStartDate}
+                today={todayPh}
+                label="Date"
+              />
             </div>
-          )}
+            <div className="space-y-3">
+              <label className="block">
+                <span className={labelCls}>Time *</span>
+                <input
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className={inputCls}
+                  required
+                />
+              </label>
+              {selectedPkg && !blocksTime && (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  No studio time — this visit doesn&apos;t block the schedule.
+                </p>
+              )}
 
-          {endsAt && selectedPkg && blocksTime && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              Ends at{' '}
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                {fmtTime.format(endsAt)}
-              </span>{' '}
-              · {durationLabel(selectedPkg.durationMin)}
-            </p>
-          )}
+              {!selectedPkg && (
+                <p className="text-sm text-zinc-500">Choose a package to see open times.</p>
+              )}
 
-          {overlaps && (
-            <p
-              role="alert"
-              className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/60 dark:bg-amber-950/40 dark:text-amber-200"
-            >
-              This time overlaps another booking that day. Double-check before saving.
-            </p>
-          )}
+              {blocksTime && scheduleError && (
+                <p className="text-sm text-red-600 dark:text-red-400">{scheduleError}</p>
+              )}
+
+              {blocksTime && schedule && schedule.options.length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs text-zinc-500">
+                    Tap an open time, or type any time above.
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {schedule.options.map((o) => {
+                      const value = phHHMM(new Date(o.startsAt));
+                      const label = fmtTime.format(new Date(o.startsAt));
+                      if (o.status !== 'open') {
+                        return (
+                          <div
+                            key={o.startsAt}
+                            className="rounded-md border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600"
+                          >
+                            <span className="block line-through">{label}</span>
+                            <span className="block text-[10px]">
+                              {o.status === 'booked' ? 'Booked' : 'Too short'}
+                            </span>
+                          </div>
+                        );
+                      }
+                      const active = startTime === value;
+                      return (
+                        <button
+                          key={o.startsAt}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setStartTime(value)}
+                          className={`rounded-md border py-2 text-center text-sm font-medium transition-colors ${
+                            active
+                              ? 'border-black bg-yellow-300 font-semibold text-black dark:border-yellow-300'
+                              : 'border-zinc-200 text-zinc-800 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {endsAt && selectedPkg && blocksTime && (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Ends at{' '}
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    {fmtTime.format(endsAt)}
+                  </span>{' '}
+                  · {durationLabel(selectedPkg.durationMin)}
+                </p>
+              )}
+
+              {overlaps && (
+                <p
+                  role="alert"
+                  className="rounded-md border-2 border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+                >
+                  This time overlaps another booking that day. Double-check before saving.
+                </p>
+              )}
+            </div>
+          </div>
         </section>
 
         {/* ── Payment ───────────────────────────────────────────────── */}
         <section className={sectionCls}>
           <h2 className={headingCls}>Payment</h2>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <fieldset>
+            <legend className={labelCls}>Payment method *</legend>
+            <div className="flex flex-wrap gap-2">
+              {paymentModes.map((m) => (
+                <label
+                  key={m.id}
+                  className="cursor-pointer rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-400 has-checked:border-black has-checked:bg-yellow-300 has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 dark:border-zinc-700 dark:text-zinc-200 dark:has-checked:border-yellow-300"
+                >
+                  <input type="radio" name="paymentModeId" value={m.id} className="sr-only" />
+                  {m.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className={labelCls}>Amount paid *</span>
               <input
@@ -461,19 +549,20 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
                 className={inputCls}
                 required
               />
-            </label>
-            <label className="block">
-              <span className={labelCls}>Payment method *</span>
-              <select name="paymentModeId" defaultValue="" className={inputCls} required>
-                <option value="" disabled>
-                  Select…
-                </option>
-                {paymentModes.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+              {selectedPkg && pkgPrice > 0 && (
+                <span className="mt-1.5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAmountPaid(String(pkgPrice))}
+                    className={chipCls}
+                  >
+                    Paid in full · {peso(pkgPrice)}
+                  </button>
+                  <button type="button" onClick={() => setAmountPaid('0')} className={chipCls}>
+                    Not paid yet
+                  </button>
+                </span>
+              )}
             </label>
             <label className="block">
               <span className={labelCls}>Date paid *</span>
@@ -595,6 +684,7 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
 
         {state && !state.ok && (
           <div
+            ref={errorRef}
             role="alert"
             className={`rounded-md px-4 py-3 text-sm ${
               state.conflict
@@ -609,11 +699,43 @@ export default function BookingForm({ clients, packages, addonsMap, paymentModes
         <button
           type="submit"
           disabled={pending || packages.length === 0}
-          className="w-full rounded-md bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-80 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          className="w-full rounded-md bg-black px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
         >
           {pending ? 'Saving…' : 'Create booking'}
         </button>
       </aside>
+
+      {/* Phones: what's picked + Create, always in reach (desktop has the sticky Summary). */}
+      {selectedPkg && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-black/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white backdrop-blur lg:hidden">
+          <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-baseline gap-2">
+                <span className="truncate text-sm font-semibold uppercase tracking-wide">
+                  {selectedPkg.name}
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-yellow-300">
+                  {peso(grandTotal)}
+                </span>
+              </p>
+              <p className="truncate text-xs text-zinc-300">
+                {startsAt
+                  ? `${fmtDay.format(startsAt)}, ${fmtTime.format(startsAt)}`
+                  : 'Pick a time'}
+                {' · '}
+                {balance > 0 ? `Balance ${peso(balance)}` : 'Fully paid'}
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={pending}
+              className="shrink-0 rounded-lg bg-yellow-300 px-4 py-2 text-sm font-semibold text-black hover:bg-yellow-200 disabled:opacity-50"
+            >
+              {pending ? 'Saving…' : 'Create'}
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -711,6 +833,46 @@ function ClientSearch({
 // ── Shared classes & small parts ───────────────────────────────────────
 
 const sectionCls = 'space-y-4';
+const chipCls =
+  'rounded-full border border-zinc-300 px-2.5 py-0.5 text-xs font-medium text-zinc-700 hover:border-black hover:bg-yellow-300 hover:text-black dark:border-zinc-700 dark:text-zinc-300';
+
+/** After a tap, bring the next section into view if it's below the fold (pointer only). */
+function revealIfBelow(el: HTMLElement | null) {
+  if (!el || el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  requestAnimationFrame(() =>
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }),
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className="mt-px size-3.5 shrink-0" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M8 4.75V8l2.25 1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className="size-3" aria-hidden="true">
+      <path
+        d="M3.5 8.5l3 3 6-7"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 const headingCls = 'block text-sm font-semibold text-zinc-900 dark:text-zinc-100';
 const labelCls = 'block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1';
 const inputCls =

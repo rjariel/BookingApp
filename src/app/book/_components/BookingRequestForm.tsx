@@ -77,6 +77,33 @@ function ChildrenRule() {
   );
 }
 
+/** Explains greyed "Unavailable" times above the time grid, in English and Tagalog. */
+function UnavailableNote({ duration }: { duration: string }) {
+  return (
+    <div
+      role="note"
+      className="mb-3 flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+      >
+        !
+      </span>
+      <div className="flex flex-col gap-1.5 text-sm">
+        <p>
+          <span className="font-semibold">“Unavailable”</span> times are free, but a {duration}{' '}
+          session would run into another booking.
+        </p>
+        <p lang="tl">
+          Bakante ang mga oras na <span className="font-semibold">“Unavailable”</span>, pero kung
+          doon magsisimula ang {duration} na session, aabot ito sa susunod na booking.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function StepNumber({ n }: { n: number }) {
   return (
     <span
@@ -324,6 +351,9 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           {times && times.length > 0 && (
             <div role="radiogroup" aria-label="Start time">
               <p className={labelCls}>Start time</p>
+              {selected && times.some((t) => t.status === 'unavailable') && (
+                <UnavailableNote duration={durationText(selected.durationMin)} />
+              )}
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {times.map((t) => {
                   const open = t.status === 'open';
@@ -360,13 +390,6 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   );
                 })}
               </div>
-              {times.some((t) => t.status === 'unavailable') && (
-                <p className="mt-2 text-xs text-zinc-500">
-                  “Unavailable” times are free, but a{' '}
-                  {selected ? durationText(selected.durationMin) : ''} session would run into
-                  another booking.
-                </p>
-              )}
             </div>
           )}
         </div>

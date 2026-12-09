@@ -54,7 +54,8 @@ test.describe('Booking flow', () => {
     const packageSelect = page.locator('select[name="packageId"]');
     await expect(packageSelect).toBeVisible();
     const packageOptions = await packageSelect.locator('option').count();
-    expect(packageOptions).toBeGreaterThan(0);
+    expect(packageOptions).toBeGreaterThan(1); // placeholder + at least one package
+    await packageSelect.selectOption({ index: 1 });
 
     // ── Step 4: set date (tomorrow) and time ───────────────────────
     await page.getByLabel('Date *', { exact: true }).fill(dateOffset(1));
@@ -117,6 +118,7 @@ test.describe('Booking flow', () => {
 
     await page.getByLabel('Name *').fill(uniqueClient());
     await page.getByLabel('Email *').fill('e2e-client@example.test');
+    await page.locator('select[name="packageId"]').selectOption({ index: 1 });
     await page.getByLabel('Date *', { exact: true }).fill(dateOffset(3));
     await page.locator('input[type="time"]').fill('15:00');
     // A deposit and payment method are required to create a booking.
@@ -154,6 +156,7 @@ test.describe('Booking flow', () => {
     const yesterday = dateOffset(-1);
     await page.getByLabel('Name *').fill(uniqueClient());
     await page.getByLabel('Email *').fill('e2e-client@example.test');
+    await page.locator('select[name="packageId"]').selectOption({ index: 1 });
     await page.getByLabel('Date *', { exact: true }).fill(yesterday);
     await page.locator('input[type="time"]').fill('18:30');
 

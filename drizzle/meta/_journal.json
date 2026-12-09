@@ -169,6 +169,13 @@
       "when": 1796708179764,
       "tag": "0023_thin_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796787812402,
+      "tag": "0024_next_xorn",
+      "breakpoints": true
     }
   ]
 }

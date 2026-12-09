@@ -60,11 +60,11 @@ function ChildrenRule() {
   return (
     <div
       role="note"
-      className="flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
     >
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
       >
         !
       </span>
@@ -82,11 +82,11 @@ function UnavailableNote({ duration }: { duration: string }) {
   return (
     <div
       role="note"
-      className="mb-3 flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/70 dark:bg-amber-950/40 dark:text-amber-100"
+      className="mb-3 flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
     >
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-amber-950"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
       >
         !
       </span>
@@ -123,7 +123,7 @@ function StepNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+      className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-semibold text-yellow-300 dark:bg-yellow-300 dark:text-black"
     >
       {n}
     </span>
@@ -273,7 +273,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             // just a visual cue and turns into "Selected" on the chosen card.
             <label
               key={p.id}
-              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-zinc-900 has-checked:ring-2 has-checked:ring-zinc-900 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-zinc-100 dark:has-checked:ring-zinc-100"
+              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-black has-checked:ring-4 has-checked:ring-yellow-300 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-yellow-300 dark:has-checked:ring-yellow-300/60"
             >
               <input
                 type="radio"
@@ -285,20 +285,17 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
               />
               {p.imageUrl ? (
                 // Resized by Next's image optimizer to the card's width.
-                // Cropped to 4:3, biased upward so faces stay in frame.
+                // Shown whole (contain) on black, so nothing is cropped.
                 <Image
                   src={p.imageUrl}
                   alt={`Sample of the ${p.name} package`}
                   width={800}
                   height={600}
                   sizes="(min-width: 640px) 336px, 50vw"
-                  className="aspect-[4/3] w-full bg-zinc-100 object-cover object-[50%_25%] dark:bg-zinc-900"
+                  className="aspect-[4/3] w-full bg-black object-contain"
                 />
               ) : (
-                <span
-                  aria-hidden="true"
-                  className="aspect-[4/3] w-full bg-zinc-100 dark:bg-zinc-900"
-                />
+                <span aria-hidden="true" className="aspect-[4/3] w-full bg-black" />
               )}
               <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
                 <span className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
@@ -317,7 +314,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                   </span>
                 )}
                 <span aria-hidden="true" className="mt-auto pt-2">
-                  <span className="flex items-center justify-center gap-1 rounded-lg border border-zinc-300 py-1.5 text-sm font-medium text-zinc-800 transition-colors group-hover:border-zinc-500 group-has-checked:border-zinc-900 group-has-checked:bg-zinc-900 group-has-checked:text-white dark:border-zinc-700 dark:text-zinc-200 dark:group-has-checked:border-zinc-100 dark:group-has-checked:bg-zinc-100 dark:group-has-checked:text-zinc-900">
+                  <span className="flex items-center justify-center gap-1 rounded-lg border border-black bg-black py-1.5 text-sm font-semibold text-white transition-colors group-hover:bg-zinc-800 group-has-checked:bg-yellow-300 group-has-checked:text-black dark:border-white dark:bg-white dark:text-black dark:group-hover:bg-zinc-200 dark:group-has-checked:border-yellow-300 dark:group-has-checked:bg-yellow-300">
                     <span className="group-has-checked:hidden">Choose</span>
                     <span className="hidden items-center gap-1 group-has-checked:inline-flex">
                       <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
@@ -383,7 +380,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                       key={t.startsAt}
                       className={
                         open
-                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900'
+                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-black has-checked:bg-yellow-300 has-checked:font-semibold has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-yellow-300'
                           : 'cursor-not-allowed rounded-lg border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600'
                       }
                     >
@@ -520,7 +517,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             accept="image/*"
             onChange={onReceiptChange}
             aria-describedby={`${ids}-receipt-help`}
-            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90 dark:text-zinc-400 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-black file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-zinc-800 dark:text-zinc-400 dark:file:bg-yellow-300 dark:file:text-black"
           />
           <p id={`${ids}-receipt-help`} className="mt-1.5 text-sm text-zinc-500">
             A screenshot of the GCash confirmation screen.
@@ -556,7 +553,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         <button
           type="submit"
           disabled={submitting || readingReceipt}
-          className="rounded-lg bg-zinc-900 px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          className="rounded-lg bg-black px-4 py-3 text-base font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
         >
           {submitting ? 'Sending…' : 'Send booking request'}
         </button>

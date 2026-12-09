@@ -17,8 +17,11 @@ type Executor = typeof db | Tx;
 // Bookings that no longer hold their time.
 const RELEASED_STATUSES = ['cancelled', 'rebooked'] as const;
 
-// One PH day's live bookings, opening hours and free ranges.
-async function loadDay(ex: Executor, date: string, now: Date) {
+/**
+ * One PH day's live bookings, opening hours and free ranges. Used by `/book`
+ * (with a lead time) and by the staff booking form (without one).
+ */
+export async function loadDaySchedule(ex: Executor, date: string) {
   const dayStart = new Date(`${date}T00:00:00+08:00`);
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
 
@@ -45,8 +48,12 @@ async function loadDay(ex: Executor, date: string, now: Date) {
     free: computeFreeSlots(dayStart, rows, { openHour, closeHour }),
     windowStart: new Date(dayStart.getTime() + openHour * 3_600_000),
     windowEnd: new Date(dayStart.getTime() + closeHour * 3_600_000),
-    earliest: new Date(now.getTime() + BOOKING_LEAD_MIN * 60_000),
   };
+}
+
+async function loadDay(ex: Executor, date: string, now: Date) {
+  const day = await loadDaySchedule(ex, date);
+  return { ...day, earliest: new Date(now.getTime() + BOOKING_LEAD_MIN * 60_000) };
 }
 
 /**

@@ -19,9 +19,12 @@ import {
   stockLedger,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { startTimeOptions } from '@/lib/availability';
 import { recordBucketChange } from '@/lib/booking-payments';
 import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
+import { loadDaySchedule } from '@/lib/online-availability';
+import { BOOKING_STEP_MIN } from '@/lib/online-booking';
 import { requireModule } from '@/lib/permissions';
 import {
   calcBookingTotal,
@@ -1503,4 +1506,47 @@ export async function clearBookingsForMonth(
   } catch (err) {
     return { ok: false, error: getErrorMessage(err, 'Failed to clear bookings.') };
   }
+}
+
+// ── getDaySchedule ─────────────────────────────────────────────────────
+
+export type DaySchedule = {
+  /** Start times on the grid for the chosen duration, marked open/booked/unavailable. */
+  options: { startsAt: string; status: 'open' | 'booked' | 'unavailable' }[];
+  /** Live bookings that day, to warn when a typed time overlaps one. */
+  busy: { startsAt: string; endsAt: string }[];
+};
+
+/**
+ * The PH day's start-time grid for the staff booking form. Unlike `/book` there
+ * is no lead time and past times are included, so late entries still work.
+ * Display only: staff can still type any time.
+ */
+export async function getDaySchedule(
+  date: string,
+  durationMin: number,
+): Promise<ActionResult<DaySchedule>> {
+  await requireModule('bookings');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'Pick a valid date.' };
+  if (!Number.isInteger(durationMin) || durationMin < 0 || durationMin > 24 * 60) {
+    return { ok: false, error: 'Pick a package.' };
+  }
+  const day = await loadDaySchedule(db, date);
+  const options = startTimeOptions(
+    day.free,
+    day.rows,
+    durationMin,
+    day.windowStart,
+    day.windowEnd,
+    BOOKING_STEP_MIN,
+  );
+  return {
+    ok: true,
+    data: {
+      options: options.map((o) => ({ startsAt: o.startsAt.toISOString(), status: o.status })),
+      busy: day.rows
+        .filter((r) => r.endsAt > r.startsAt)
+        .map((r) => ({ startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString() })),
+    },
+  };
 }

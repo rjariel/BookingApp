@@ -308,6 +308,22 @@ export default function BookingForm({
               )}
             </div>
           )}
+
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-md border border-zinc-200 px-3 py-2.5 has-[:checked]:border-yellow-300 has-[:checked]:bg-yellow-300/15 dark:border-zinc-700">
+            <input
+              type="checkbox"
+              name="walkIn"
+              className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-900 dark:border-zinc-600"
+            />
+            <span>
+              <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                Walk-in
+              </span>
+              <span className="block text-xs text-zinc-500">
+                Tick if the client came to the studio without booking ahead.
+              </span>
+            </span>
+          </label>
         </section>
 
         {/* ── Package ───────────────────────────────────────────────── */}

@@ -63,6 +63,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       paymentStatus: bookings.paymentStatus,
       addonsAmountPaid: bookings.addonsAmountPaid,
       notes: bookings.notes,
+      walkIn: bookings.walkIn,
       createdAt: bookings.createdAt,
       rebookedFromId: bookings.rebookedFromId,
       client: { id: clients.id, name: clients.name, phone: clients.phone, email: clients.email },
@@ -357,6 +358,11 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               )}
               <span className="truncate">{booking.client?.name ?? '—'}</span>
             </h1>
+            {booking.walkIn && (
+              <span className="shrink-0 rounded-full bg-yellow-300 px-2 py-0.5 text-[10px] font-semibold text-black">
+                Walk-in
+              </span>
+            )}
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               <span className="whitespace-nowrap rounded-full bg-zinc-900 px-3 py-1 text-sm font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
                 <span className="mr-1 text-[10px] font-medium tracking-wide text-zinc-300 uppercase dark:text-zinc-600">

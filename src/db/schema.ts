@@ -241,6 +241,9 @@ export const bookings = pgTable('bookings', {
     onDelete: 'set null',
   }),
   notes: text('notes'),
+  // Staff ticked "Walk-in" on the New Booking form: the client came to the
+  // studio without booking ahead. Online bookings (`/book`) are never walk-ins.
+  walkIn: boolean('walk_in').notNull().default(false),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   // Set on the *new* booking when it was created by rebooking an earlier one.
   // The original booking's status flips to 'rebooked' when this is set.

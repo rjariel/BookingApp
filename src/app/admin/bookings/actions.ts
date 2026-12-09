@@ -127,6 +127,7 @@ const createBookingSchema = z.object({
   packageId: z.string().uuid('Package is required'),
   startsAt: z.string().datetime({ offset: true }),
   notes: z.string().max(2000).optional(),
+  walkIn: z.boolean().default(false),
 
   addonsJson: z.string().optional().default('[]'),
   itemsJson: z.string().optional().default('[]'),
@@ -205,6 +206,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     packageId: formData.get('packageId'),
     startsAt: formData.get('startsAt'),
     notes: formData.get('notes') || undefined,
+    walkIn: formData.get('walkIn') === 'on',
     addonsJson: formData.get('addonsJson') || '[]',
     itemsJson: formData.get('itemsJson') || '[]',
     amountPaid: formData.get('amountPaid'),
@@ -229,6 +231,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     packageId,
     startsAt: startsAtStr,
     notes,
+    walkIn,
     addonsJson,
     itemsJson,
     amountPaid,
@@ -360,6 +363,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
           addonsAmountPaid: String(cappedAddonsAmountPaid),
           addonsPaymentModeId: cappedAddonsAmountPaid > 0 ? addonsPaymentModeId || null : null,
           notes: appendNoteLine(notes, overpayment.noteLine),
+          walkIn,
           createdBy: actorId,
         })
         .returning({ id: bookings.id });
@@ -452,6 +456,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
         packageId,
         addonCount: addonLines.length,
         itemCount: itemLines.length,
+        ...(walkIn && { walkIn }),
         ...(overpaidBy > 0 && { overpaidBy }),
         ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       },

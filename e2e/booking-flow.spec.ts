@@ -89,7 +89,8 @@ test.describe('Booking flow', () => {
     await page.locator('input[type="time"]').fill('10:00');
 
     // ── Step 5: select first add-on if the package has any ─────────
-    const firstAddonCheckbox = page.locator('input[type="checkbox"]').first();
+    // Skip the Walk-in box in the Client section; it is also a checkbox.
+    const firstAddonCheckbox = page.locator('input[type="checkbox"]:not([name="walkIn"])').first();
     const hasAddons = await firstAddonCheckbox.isVisible();
     if (hasAddons) {
       await firstAddonCheckbox.check();
@@ -194,6 +195,37 @@ test.describe('Booking flow', () => {
     // Recording a further payment on the same past booking also defaults to the session day.
     await page.getByRole('button', { name: 'Record deposit payment' }).click();
     await expect(page.locator('input[name="paidOn"]')).toHaveValue(yesterday);
+  });
+
+  test('a booking ticked "Walk-in" is marked as a walk-in', async ({ page }) => {
+    await page.goto('/admin/bookings/new');
+    await expect(page.getByRole('heading', { name: 'New Booking' })).toBeVisible();
+
+    const createNewBtn = page.getByRole('button', { name: '+ Create new client instead' });
+    if (await createNewBtn.isVisible()) {
+      await createNewBtn.click();
+    }
+
+    const clientName = uniqueClient();
+    await page.getByLabel('Name *').fill(clientName);
+    await page.getByLabel('Email *').fill('e2e-client@example.test');
+    await page.getByRole('checkbox', { name: /Walk-in/ }).check();
+    await pickFirstPackage(page);
+    await pickDate(page, dateOffset(2));
+    await page.locator('input[type="time"]').fill('11:00');
+    await page.locator('input[name="amountPaid"]').fill('10');
+    await pickFirstPaymentMode(page);
+    await page.getByRole('button', { name: 'Create booking' }).click();
+    await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });
+
+    // Detail page shows the badge…
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(clientName);
+    await expect(page.getByText('Walk-in', { exact: true })).toBeVisible();
+
+    // …and so does the bookings list row.
+    await page.goto('/admin/bookings');
+    const row = page.getByRole('link').filter({ hasText: clientName });
+    await expect(row.getByText('Walk-in', { exact: true })).toBeVisible();
   });
 
   test('navigates from bookings list to new booking and back', async ({ page }) => {

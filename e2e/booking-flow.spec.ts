@@ -15,7 +15,7 @@
  * Run locally:
  *   TEST_ADMIN_EMAIL=admin@example.com TEST_ADMIN_PASSWORD=secret npx playwright test
  */
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 // ── helpers ──────────────────────────────────────────────────────────
 
@@ -24,6 +24,37 @@ function dateOffset(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().split('T')[0] as string;
+}
+
+/** Picks the first package card (packages are radio cards, not a select). */
+async function pickFirstPackage(page: Page) {
+  const cards = page.locator('label:has(input[name="packageId"])');
+  expect(await cards.count()).toBeGreaterThan(0);
+  await cards.first().click();
+}
+
+/** Picks a "YYYY-MM-DD" day on the month calendar, paging months as needed. */
+async function pickDate(page: Page, iso: string) {
+  const label = new Intl.DateTimeFormat('en-PH', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${iso}T00:00:00Z`));
+  const day = page.locator(`button[aria-label^="${label}"]`);
+  // The calendar opens on the current month; page toward the target.
+  const forward = iso.slice(0, 7) > new Date().toISOString().slice(0, 7);
+  for (let i = 0; i < 24 && !(await day.isVisible()); i++) {
+    await page.getByRole('button', { name: forward ? 'Next month' : 'Previous month' }).click();
+  }
+  await day.click();
+}
+
+/** Taps the first payment method (one-tap buttons, not a select). */
+async function pickFirstPaymentMode(page: Page) {
+  const modes = page.locator('label:has(input[name="paymentModeId"])');
+  if ((await modes.count()) > 0) await modes.first().click();
 }
 
 /** Unique-enough client name for each test run. */
@@ -51,14 +82,10 @@ test.describe('Booking flow', () => {
     await page.getByLabel('Phone').fill('+63 900 000 0001');
 
     // ── Step 3: select first available package ──────────────────────
-    const packageSelect = page.locator('select[name="packageId"]');
-    await expect(packageSelect).toBeVisible();
-    const packageOptions = await packageSelect.locator('option').count();
-    expect(packageOptions).toBeGreaterThan(1); // placeholder + at least one package
-    await packageSelect.selectOption({ index: 1 });
+    await pickFirstPackage(page);
 
     // ── Step 4: set date (tomorrow) and time ───────────────────────
-    await page.getByLabel('Date *', { exact: true }).fill(dateOffset(1));
+    await pickDate(page, dateOffset(1));
     await page.locator('input[type="time"]').fill('10:00');
 
     // ── Step 5: select first add-on if the package has any ─────────
@@ -73,12 +100,7 @@ test.describe('Booking flow', () => {
     // opens the overpayment confirmation instead of submitting.
     await page.locator('input[name="amountPaid"]').fill('10');
 
-    // Select first real payment mode (skip placeholder option at index 0)
-    const paymentModeSelect = page.locator('select[name="paymentModeId"]');
-    const modeOptions = await paymentModeSelect.locator('option').count();
-    if (modeOptions > 1) {
-      await paymentModeSelect.selectOption({ index: 1 });
-    }
+    await pickFirstPaymentMode(page);
 
     // ── Step 7: submit ─────────────────────────────────────────────
     await page.getByRole('button', { name: 'Create booking' }).click();
@@ -118,15 +140,12 @@ test.describe('Booking flow', () => {
 
     await page.getByLabel('Name *').fill(uniqueClient());
     await page.getByLabel('Email *').fill('e2e-client@example.test');
-    await page.locator('select[name="packageId"]').selectOption({ index: 1 });
-    await page.getByLabel('Date *', { exact: true }).fill(dateOffset(3));
+    await pickFirstPackage(page);
+    await pickDate(page, dateOffset(3));
     await page.locator('input[type="time"]').fill('15:00');
     // A deposit and payment method are required to create a booking.
     await page.locator('input[name="amountPaid"]').fill('10');
-    const modeSelect = page.locator('select[name="paymentModeId"]');
-    if ((await modeSelect.locator('option').count()) > 1) {
-      await modeSelect.selectOption({ index: 1 });
-    }
+    await pickFirstPaymentMode(page);
     await page.getByRole('button', { name: 'Create booking' }).click();
 
     await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });
@@ -156,8 +175,8 @@ test.describe('Booking flow', () => {
     const yesterday = dateOffset(-1);
     await page.getByLabel('Name *').fill(uniqueClient());
     await page.getByLabel('Email *').fill('e2e-client@example.test');
-    await page.locator('select[name="packageId"]').selectOption({ index: 1 });
-    await page.getByLabel('Date *', { exact: true }).fill(yesterday);
+    await pickFirstPackage(page);
+    await pickDate(page, yesterday);
     await page.locator('input[type="time"]').fill('18:30');
 
     // Late entry: "Date paid" follows the past session date and says so.
@@ -168,10 +187,7 @@ test.describe('Booking flow', () => {
     ).toBeVisible();
 
     await page.locator('input[name="amountPaid"]').fill('10');
-    const modeSelect = page.locator('select[name="paymentModeId"]');
-    if ((await modeSelect.locator('option').count()) > 1) {
-      await modeSelect.selectOption({ index: 1 });
-    }
+    await pickFirstPaymentMode(page);
     await page.getByRole('button', { name: 'Create booking' }).click();
     await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });
 

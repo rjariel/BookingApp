@@ -9,9 +9,11 @@ type Props = {
   /** Selected date, or '' for none. */
   value: string;
   onChange: (date: string) => void;
-  /** First and last selectable dates (inclusive). */
-  min: string;
-  max: string;
+  /** First and last selectable dates (inclusive). Omit for no limit (staff entering past sessions). */
+  min?: string;
+  max?: string;
+  /** Today's date, marked with a dot. Defaults to `min`. */
+  today?: string;
   disabled?: boolean;
   /** Labels the grid for screen readers. */
   label?: string;
@@ -42,8 +44,16 @@ function addMonths(ym: string, delta: number): string {
   return d.toISOString().slice(0, 7);
 }
 
-export default function MonthCalendar({ value, onChange, min, max, disabled, label }: Props) {
-  const [month, setMonth] = useState((value || min).slice(0, 7));
+export default function MonthCalendar({
+  value,
+  onChange,
+  min,
+  max,
+  today = min,
+  disabled,
+  label,
+}: Props) {
+  const [month, setMonth] = useState((value || today || new Date().toISOString()).slice(0, 7));
   // Follow the selected date when it moves to another month from outside
   // (e.g. the form skipping ahead to the next day with open times).
   useEffect(() => {
@@ -55,8 +65,8 @@ export default function MonthCalendar({ value, onChange, min, max, disabled, lab
   const daysInMonth = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   ).getUTCDate();
-  const canPrev = month > min.slice(0, 7);
-  const canNext = month < max.slice(0, 7);
+  const canPrev = !min || month > min.slice(0, 7);
+  const canNext = !max || month < max.slice(0, 7);
 
   const navCls =
     'flex size-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-800 transition-colors hover:border-zinc-400 disabled:invisible dark:border-zinc-800 dark:text-zinc-200';
@@ -103,16 +113,16 @@ export default function MonthCalendar({ value, onChange, min, max, disabled, lab
         {Array.from({ length: daysInMonth }, (_, i) => {
           const day = i + 1;
           const iso = `${month}-${pad(day)}`;
-          const selectable = iso >= min && iso <= max;
+          const selectable = (!min || iso >= min) && (!max || iso <= max);
           const selected = iso === value;
-          const today = iso === min;
+          const isToday = iso === today;
           return (
             <button
               key={iso}
               type="button"
               disabled={disabled || !selectable}
               aria-pressed={selected}
-              aria-label={`${fmtLong.format(utc(month, day))}${today ? ' (today)' : ''}`}
+              aria-label={`${fmtLong.format(utc(month, day))}${isToday ? ' (today)' : ''}`}
               onClick={() => onChange(iso)}
               className={`relative flex h-10 items-center justify-center rounded-lg text-sm transition-colors ${
                 selected
@@ -123,7 +133,7 @@ export default function MonthCalendar({ value, onChange, min, max, disabled, lab
               }`}
             >
               {day}
-              {today && !selected && (
+              {isToday && !selected && (
                 <span
                   aria-hidden="true"
                   className="absolute bottom-1 size-1 rounded-full bg-zinc-900 dark:bg-yellow-300"

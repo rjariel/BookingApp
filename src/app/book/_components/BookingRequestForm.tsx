@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import MonthCalendar from '@/components/MonthCalendar';
 import { compressImage } from '@/lib/compress-image';
 import {
   getStartTimes,
@@ -9,7 +10,6 @@ import {
   type SubmittedBooking,
   submitOnlineBooking,
 } from '../actions';
-import MonthCalendar from './MonthCalendar';
 
 type PackageOption = {
   id: string;

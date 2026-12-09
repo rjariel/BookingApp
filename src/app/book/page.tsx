@@ -56,8 +56,8 @@ export default async function BookPage() {
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">Book a session</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Pick a package and a time, then upload your GCash receipt. We’ll confirm your booking once
-          we’ve checked the payment.
+          Pick a package and a time, then send your GCash payment screenshot to our Facebook page.
+          We’ll confirm your booking once we’ve checked the payment.
         </p>
       </header>
 

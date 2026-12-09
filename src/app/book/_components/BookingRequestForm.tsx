@@ -104,6 +104,21 @@ function UnavailableNote({ duration }: { duration: string }) {
   );
 }
 
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className="size-3.5 shrink-0" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M8 4.75V8l2.25 1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function StepNumber({ n }: { n: number }) {
   return (
     <span
@@ -251,11 +266,11 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         <legend className={legendCls}>
           <StepNumber n={1} /> Choose a package
         </legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           {packages.map((p) => (
             // The whole card is the choice: the radio is visually hidden (still
-            // there for keyboards and screen readers), and the selected card
-            // gets a dark outline and a check badge.
+            // there for keyboards and screen readers). The "Choose" pill is
+            // just a visual cue and turns into "Selected" on the chosen card.
             <label
               key={p.id}
               className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-zinc-900 has-checked:ring-2 has-checked:ring-zinc-900 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-zinc-100 dark:has-checked:ring-zinc-100"
@@ -270,43 +285,53 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
               />
               {p.imageUrl ? (
                 // Resized by Next's image optimizer to the card's width.
+                // Cropped to 4:3, biased upward so faces stay in frame.
                 <Image
                   src={p.imageUrl}
                   alt={`Sample of the ${p.name} package`}
                   width={800}
-                  height={800}
-                  sizes="(min-width: 640px) 336px, 100vw"
-                  className="aspect-square w-full bg-zinc-100 object-cover dark:bg-zinc-900"
+                  height={600}
+                  sizes="(min-width: 640px) 336px, 50vw"
+                  className="aspect-[4/3] w-full bg-zinc-100 object-cover object-[50%_25%] dark:bg-zinc-900"
                 />
               ) : (
                 <span
                   aria-hidden="true"
-                  className="aspect-square w-full bg-zinc-100 dark:bg-zinc-900"
+                  className="aspect-[4/3] w-full bg-zinc-100 dark:bg-zinc-900"
                 />
               )}
-              <span
-                aria-hidden="true"
-                className="absolute top-2.5 right-2.5 hidden size-7 items-center justify-center rounded-full bg-zinc-900 text-white shadow-md ring-2 ring-white group-has-checked:flex dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-950"
-              >
-                <svg viewBox="0 0 16 16" fill="none" className="size-4" aria-hidden="true">
-                  <path
-                    d="M3.5 8.5l3 3 6-7"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              <span className="flex flex-1 flex-col gap-1 p-3.5 group-has-checked:bg-zinc-50 dark:group-has-checked:bg-zinc-900">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-semibold">{p.name}</span>
-                  <span className="whitespace-nowrap text-lg font-semibold">
+              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
+                <span className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                  <span className="text-sm font-semibold leading-snug sm:text-base">{p.name}</span>
+                  <span className="whitespace-nowrap font-semibold sm:text-lg">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>
-                <span className="text-sm text-zinc-500">
-                  {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
+                <span className="flex items-center gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
+                  <ClockIcon />
+                  {durationText(p.durationMin)}
+                </span>
+                {detailLines(p.details).length > 0 && (
+                  <span className="line-clamp-2 text-xs text-zinc-500 sm:text-sm">
+                    {detailLines(p.details).join(' · ')}
+                  </span>
+                )}
+                <span aria-hidden="true" className="mt-auto pt-2">
+                  <span className="flex items-center justify-center gap-1 rounded-lg border border-zinc-300 py-1.5 text-sm font-medium text-zinc-800 transition-colors group-hover:border-zinc-500 group-has-checked:border-zinc-900 group-has-checked:bg-zinc-900 group-has-checked:text-white dark:border-zinc-700 dark:text-zinc-200 dark:group-has-checked:border-zinc-100 dark:group-has-checked:bg-zinc-100 dark:group-has-checked:text-zinc-900">
+                    <span className="group-has-checked:hidden">Choose</span>
+                    <span className="hidden items-center gap-1 group-has-checked:inline-flex">
+                      <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
+                        <path
+                          d="M3.5 8.5l3 3 6-7"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      Selected
+                    </span>
+                  </span>
                 </span>
               </span>
             </label>

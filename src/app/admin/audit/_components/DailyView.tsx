@@ -246,10 +246,25 @@ function DayDetail({
               label="Total paid"
               value={fmt(d.income)}
               tone={toneFor(d.income, TONE.total)}
+              detail={
+                d.fromEarlier >= 0.01 ? `incl. ${fmt(d.fromEarlier)} paid in advance` : undefined
+              }
             />
-            <SummaryRow label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
+            {d.heldForLater >= 0.01 && (
+              <SummaryRow
+                label="Advance for later sessions"
+                value={fmt(d.heldForLater)}
+                tone="text-violet-600 dark:text-violet-400"
+                detail="counts on the session day"
+              />
+            )}
             <SummaryRow
-              label="Non-cash"
+              label="Cash received"
+              value={fmt(d.cash)}
+              tone={toneFor(d.cash, TONE.cash)}
+            />
+            <SummaryRow
+              label="Non-cash received"
               value={fmt(d.nonCash)}
               tone={toneFor(d.nonCash, TONE.nonCash)}
               detail={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
@@ -484,10 +499,18 @@ function Line({
 /** Bookings shown before "Show more", so the day card keeps a steady height. */
 const PAID_PREVIEW_COUNT = 4;
 
+/** Booking statuses whose money is a forfeited deposit rather than a session. */
+const STATUS_NOTE: Record<string, string> = {
+  cancelled: 'cancelled',
+  no_show: 'no-show',
+  rebooked: 'rebooked',
+};
+
 /**
- * Who paid that day: one row per booking, adding up to Total paid. Sessions
- * that day paid in advance are listed too (`sessionOnly`, amount 0), so staff
- * see them on the shoot day without them counting as that day's sales.
+ * Who paid that day, and that day's sessions paid in advance, one row per
+ * booking. Each row shows what it adds to Total paid (`counted`): an advance
+ * for a later session is shown greyed out with the day it counts on, and a
+ * session paid in advance counts in full on its day.
  */
 function BookingPaymentList({
   date,
@@ -557,15 +580,26 @@ function BookingPaymentList({
                       · for {format(parseISO(b.sessionDate), 'MMM d')}
                     </span>
                   )}
+                  {STATUS_NOTE[b.status] && (
+                    <span className="ml-1.5 text-red-600 dark:text-red-400">
+                      · {STATUS_NOTE[b.status]}
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                {b.sessionOnly ? (
-                  <p className="text-xs text-zinc-400" title="Paid on an earlier day">
-                    not in today’s sales
-                  </p>
+                {b.sessionDate > date ? (
+                  <>
+                    <p className="font-medium text-zinc-400 dark:text-zinc-500">{fmt(b.amount)}</p>
+                    <p className="text-xs text-violet-600 dark:text-violet-400">
+                      counts on {format(parseISO(b.sessionDate), 'MMM d')}
+                    </p>
+                  </>
                 ) : (
-                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
+                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.counted)}</p>
+                )}
+                {!b.sessionOnly && b.sessionDate === date && b.paidBefore >= 0.01 && (
+                  <p className="text-xs text-zinc-500">{fmt(b.amount)} paid today</p>
                 )}
                 <BalanceNote booking={b} date={date} />
                 <EarlierPayments payments={b.earlierPayments} />
@@ -612,7 +646,7 @@ function BalanceNote({
       <p className="text-xs text-amber-700 dark:text-amber-400/90">{fmt(b.balanceAfter)} balance</p>
     );
   }
-  if (b.paidBefore >= 0.01) {
+  if (b.paidBefore >= 0.01 && b.sessionDate !== date) {
     return <p className="text-xs text-zinc-500">final payment of {fmt(b.bookingTotal)}</p>;
   }
   return null;

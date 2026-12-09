@@ -291,15 +291,15 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                     src={p.imageUrl}
                     alt={`Sample of the ${p.name} package`}
                     width={800}
-                    height={600}
+                    height={534}
                     sizes="(min-width: 640px) 336px, 50vw"
-                    className="aspect-[4/3] w-full bg-black object-contain"
+                    className="aspect-[3/2] w-full bg-black object-contain"
                   />
                 ) : (
-                  <span aria-hidden="true" className="block aspect-[4/3] w-full bg-black" />
+                  <span aria-hidden="true" className="block aspect-[3/2] w-full bg-black" />
                 )}
-                {/* Name and price over the photo, on a 50% black bar. */}
-                <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/50 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
+                {/* Name and price over the photo, on an 80% black bar. */}
+                <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/80 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
                   <span className="min-w-0 truncate text-sm font-semibold sm:text-base">
                     {p.name}
                   </span>

@@ -705,7 +705,7 @@ export default function BookingForm({
             role="alert"
             className={`rounded-md px-4 py-3 text-sm ${
               state.conflict
-                ? 'bg-orange-50 text-orange-700 dark:bg-orange-950/30 dark:text-orange-400'
+                ? 'border-2 border-yellow-300 bg-yellow-50 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100'
                 : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400'
             }`}
           >

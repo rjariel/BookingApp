@@ -66,7 +66,7 @@ export default async function AdvanceBookings() {
                   <span className="truncate">{row.client?.name ?? '—'}</span>
                   {/* Pending = staff still need to check the payment and Confirm. */}
                   {row.status === 'pending' && (
-                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300">
                       For approval
                     </span>
                   )}

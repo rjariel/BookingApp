@@ -54,7 +54,7 @@ export default async function WaitingForApproval() {
         className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300"
       >
         Waiting for approval
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+        <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-900/40 dark:text-red-300">
           {rows.length}
         </span>
       </h2>

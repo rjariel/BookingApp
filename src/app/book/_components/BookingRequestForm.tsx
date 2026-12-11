@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import MonthCalendar from '@/components/MonthCalendar';
-import { STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
+import { paysAtStudio, STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
 import { detailLines, durationText, peso } from '@/lib/package-format';
 import {
   getStartTimes,
@@ -22,8 +22,12 @@ type PackageOption = {
   imageUrl: string | null;
 };
 
+type PaymentModeOption = { id: string; name: string };
+
 type Props = {
   packages: PackageOption[];
+  /** Active payment modes from Settings, GCash first. */
+  paymentModes: PaymentModeOption[];
   minDate: string;
   maxDate: string;
 };
@@ -61,8 +65,8 @@ function ChildrenRule() {
   );
 }
 
-/** Receipt upload is off for now: clients send the GCash screenshot on Facebook. */
-function FacebookReceiptNote() {
+/** Receipt upload is off for now: clients send the payment screenshot on Facebook. */
+function FacebookReceiptNote({ modeName }: { modeName: string }) {
   return (
     <div
       role="note"
@@ -76,9 +80,9 @@ function FacebookReceiptNote() {
       </span>
       <div className="flex flex-col items-start gap-2.5 text-sm">
         <p>
-          <span className="font-semibold">Send your payment screenshot.</span> After paying by
-          GCash, message a screenshot of the payment to our Facebook page so we can confirm your
-          booking.
+          <span className="font-semibold">Send your payment screenshot.</span> After paying by{' '}
+          {modeName}, message a screenshot of the payment to our Facebook page so we can confirm
+          your booking.
         </p>
         <a
           href={STUDIO_FACEBOOK_URL}
@@ -93,6 +97,31 @@ function FacebookReceiptNote() {
       </div>
     </div>
   );
+}
+
+/** Shown when the client will pay cash: nothing to send before the session. */
+function PayAtStudioNote() {
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
+      >
+        !
+      </span>
+      <p className="text-sm">
+        <span className="font-semibold">Pay at the studio.</span> Bring cash on your session day.
+        We’ll message you to confirm your booking.
+      </p>
+    </div>
+  );
+}
+
+function PaymentNote({ modeName }: { modeName: string }) {
+  return paysAtStudio(modeName) ? <PayAtStudioNote /> : <FacebookReceiptNote modeName={modeName} />;
 }
 
 /** Explains greyed "Unavailable" times above the time grid, in English and Tagalog. */
@@ -181,7 +210,7 @@ function StepNumber({ n }: { n: number }) {
   );
 }
 
-export default function BookingRequestForm({ packages, minDate, maxDate }: Props) {
+export default function BookingRequestForm({ packages, paymentModes, minDate, maxDate }: Props) {
   const ids = useId();
   const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
   // Start on today so times show as soon as a package is picked (one tap less).
@@ -196,12 +225,14 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
   const [timesError, setTimesError] = useState<string | null>(null);
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [startsAt, setStartsAt] = useState('');
+  const [paymentModeId, setPaymentModeId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<SubmittedBooking | null>(null);
   const [submitting, startSubmit] = useTransition();
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   const selected = packages.find((p) => p.id === packageId) ?? null;
+  const paymentMode = paymentModes.find((m) => m.id === paymentModeId) ?? null;
 
   // Reload start times whenever the package or date changes, or after a slot was taken.
   // biome-ignore lint/correctness/useExhaustiveDependencies: timesVersion is a reload trigger
@@ -244,11 +275,13 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     };
     if (!packageId) return showError('Pick a package.');
     if (!startsAt) return showError('Pick a date and time.');
+    if (!paymentModeId) return showError('Choose how you’ll pay.');
 
     const fd = new FormData(form);
     fd.set('packageId', packageId);
     fd.set('date', date);
     fd.set('startsAt', startsAt);
+    fd.set('paymentModeId', paymentModeId);
 
     startSubmit(async () => {
       try {
@@ -277,8 +310,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Booking request sent
         </h2>
         <p className="mt-1 text-sm text-emerald-900/80 dark:text-emerald-200/80">
-          We’ve received your request. Your slot is held while we check the payment, and we’ll
-          contact you to confirm.
+          We’ve received your request. Your slot is held while we check it, and we’ll contact you to
+          confirm.
         </p>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-emerald-900/70 dark:text-emerald-200/70">Package</dt>
@@ -287,9 +320,11 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           <dd className="font-medium">
             {done.date}, {done.time}
           </dd>
+          <dt className="text-emerald-900/70 dark:text-emerald-200/70">Payment</dt>
+          <dd className="font-medium">{done.paymentModeName}</dd>
         </dl>
         <div className="mt-4">
-          <FacebookReceiptNote />
+          <PaymentNote modeName={done.paymentModeName} />
         </div>
       </div>
     );
@@ -529,18 +564,36 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         </div>
       </fieldset>
 
-      {/* 4. Payment — receipt upload is off for now; screenshots go to Facebook. */}
+      {/* 4. Mode of payment — receipt upload is off for now; screenshots go to Facebook. */}
       <fieldset className="flex flex-col gap-4">
         <legend className={legendCls}>
-          <StepNumber n={4} /> Send your GCash payment
+          <StepNumber n={4} /> How will you pay?
         </legend>
+        <div className="flex flex-wrap gap-2">
+          {paymentModes.map((m) => (
+            <label
+              key={m.id}
+              className="cursor-pointer rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-900 transition hover:border-zinc-500 has-checked:border-black has-checked:bg-yellow-300 has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:has-checked:border-yellow-300 dark:has-checked:bg-yellow-300 dark:has-checked:text-black"
+            >
+              <input
+                type="radio"
+                name="paymentModeChoice"
+                value={m.id}
+                checked={paymentModeId === m.id}
+                onChange={() => setPaymentModeId(m.id)}
+                className="sr-only"
+              />
+              {m.name}
+            </label>
+          ))}
+        </div>
         {selected && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {selected.name} is {peso(parseFloat(selected.price))}. Any balance is paid at the
             studio.
           </p>
         )}
-        <FacebookReceiptNote />
+        {paymentMode && <PaymentNote modeName={paymentMode.name} />}
       </fieldset>
 
       <div className="flex flex-col gap-3">
@@ -562,7 +615,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           {submitting ? 'Sending…' : 'Send booking request'}
         </button>
         <p className="text-center text-xs text-zinc-500">
-          Your booking is confirmed once we’ve checked your payment.
+          Your booking is confirmed once we’ve checked it.
         </p>
       </div>
 

@@ -39,6 +39,7 @@ import VerifyReceiptForm from '../_components/VerifyReceiptForm';
 import { saveBookingAddons, updateBookingPayment, verifyOnlineBooking } from '../actions';
 
 const addonsPaymentModes = alias(paymentModes, 'addons_payment_modes');
+const preferredPaymentModes = alias(paymentModes, 'preferred_payment_modes');
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -75,12 +76,14 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       },
       paymentMode: { id: paymentModes.id, name: paymentModes.name },
       addonsPaymentMode: { id: addonsPaymentModes.id, name: addonsPaymentModes.name },
+      preferredPaymentMode: { id: preferredPaymentModes.id, name: preferredPaymentModes.name },
     })
     .from(bookings)
     .leftJoin(clients, eq(bookings.clientId, clients.id))
     .leftJoin(packages, eq(bookings.packageId, packages.id))
     .leftJoin(paymentModes, eq(bookings.paymentModeId, paymentModes.id))
     .leftJoin(addonsPaymentModes, eq(bookings.addonsPaymentModeId, addonsPaymentModes.id))
+    .leftJoin(preferredPaymentModes, eq(bookings.preferredPaymentModeId, preferredPaymentModes.id))
     .where(eq(bookings.id, id))
     .limit(1);
 
@@ -435,6 +438,12 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 {fmtPhTime.format(booking.startsAt)}
               </Detail>
             )}
+            {booking.preferredPaymentMode?.name && (
+              <Detail icon="payment" label="Mode of payment">
+                {booking.preferredPaymentMode.name}
+                <span className="ml-1.5 text-xs font-normal text-zinc-400">chosen online</span>
+              </Detail>
+            )}
             <Detail icon="created" label="Created" muted>
               {fmt.format(booking.createdAt)}
             </Detail>
@@ -505,7 +514,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountHelpText="New cumulative package amount paid (₱) — deposit only, not add-ons"
             amountTotal={String(packageTotal)}
             amountPaid={String(packageAmountPaid)}
-            paymentModeId={booking.paymentMode?.id ?? null}
+            paymentModeId={booking.paymentMode?.id ?? booking.preferredPaymentMode?.id ?? null}
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
             action={async (formData: FormData) => {
@@ -626,6 +635,8 @@ const DETAIL_ICONS = {
   start:
     'M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm6.39-2.908a.75.75 0 0 1 .766.027l3.5 2.25a.75.75 0 0 1 0 1.262l-3.5 2.25A.75.75 0 0 1 8 12.25v-4.5a.75.75 0 0 1 .39-.658Z',
   end: 'M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm5-2.25A.75.75 0 0 1 7.75 7h4.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75v-4.5Z',
+  payment:
+    'M1 4.75C1 3.784 1.784 3 2.75 3h14.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 17.25 17H2.75A1.75 1.75 0 0 1 1 15.25V4.75ZM2.5 8v7.25c0 .138.112.25.25.25h14.5a.25.25 0 0 0 .25-.25V8h-15Zm15-1.5v-1.75a.25.25 0 0 0-.25-.25H2.75a.25.25 0 0 0-.25.25V6.5h15ZM4 12.25a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 0 1.5h-3.5a.75.75 0 0 1-.75-.75Z',
   created:
     'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-11.25a.75.75 0 0 0-1.5 0v2.5h-2.5a.75.75 0 0 0 0 1.5h2.5v2.5a.75.75 0 0 0 1.5 0v-2.5h2.5a.75.75 0 0 0 0-1.5h-2.5v-2.5Z',
 } as const;

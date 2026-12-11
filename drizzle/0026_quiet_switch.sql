@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "preferred_payment_mode_id" uuid;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_preferred_payment_mode_id_payment_modes_id_fk" FOREIGN KEY ("preferred_payment_mode_id") REFERENCES "public"."payment_modes"("id") ON DELETE set null ON UPDATE no action;

@@ -5,16 +5,23 @@ import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { z } from 'zod';
 import { db } from '@/db';
-import { activityLog, bookingReceipts, bookings, clients, packages } from '@/db/schema';
+import {
+  activityLog,
+  bookingReceipts,
+  bookings,
+  clients,
+  packages,
+  paymentModes,
+} from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import type { StartTimeStatus } from '@/lib/availability';
 import { loadBookableStartTimes, loadStartTimeOptions } from '@/lib/online-availability';
 import {
   BOOKING_REQUESTS_PER_HOUR,
   checkReceiptDataUrl,
-  FACEBOOK_RECEIPT_NOTE,
   isBookableDate,
   normalizePhMobile,
+  onlineBookingNote,
 } from '@/lib/online-booking';
 import { getOnlineBookingSettings } from '@/lib/store-settings';
 import { fmtPhDate, fmtPhTime, phDateStr } from '@/lib/timezone';
@@ -23,9 +30,10 @@ import { fmtPhDate, fmtPhTime, phDateStr } from '@/lib/timezone';
 // re-checked here: the package and the start time against live availability.
 // Nothing touches the payment ledger.
 //
-// Receipt upload is switched off on the form for now: clients send their GCash
-// screenshot to the studio's Facebook page instead, and the booking gets a note
-// saying so. A receipt (with its claimed amount) is still accepted if sent, so
+// The client picks a mode of payment (an active `payment_modes` row), saved as
+// `bookings.preferred_payment_mode_id`. Receipt upload is switched off on the
+// form for now: non-cash clients send their payment screenshot to the studio's
+// Facebook page instead, and the booking gets a note saying so. A receipt (with its claimed amount) is still accepted if sent, so
 // turning the upload back on is a form-only change.
 
 export type PublicResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -45,6 +53,16 @@ async function loadPublicPackage(packageId: string) {
     .limit(1);
   // Packages with no studio time (e.g. print-only visits) aren't booked online.
   return pkg && pkg.durationMin > 0 ? pkg : null;
+}
+
+/** An active payment mode, as offered on `/book`. */
+async function loadPublicPaymentMode(id: string) {
+  const [mode] = await db
+    .select({ id: paymentModes.id, name: paymentModes.name })
+    .from(paymentModes)
+    .where(and(eq(paymentModes.id, id), eq(paymentModes.active, true)))
+    .limit(1);
+  return mode ?? null;
 }
 
 // ── getStartTimes ──────────────────────────────────────────────────────
@@ -81,6 +99,7 @@ const submitSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name.').max(120, 'Name is too long.'),
   phone: z.string().trim().min(1, 'Enter your mobile number.'),
   email: z.string().trim().min(1, 'Enter your email.').email('Enter a valid email.'),
+  paymentModeId: z.string().uuid('Choose how you’ll pay.'),
   notes: z.string().trim().max(1000, 'Notes are too long (1,000 characters max).').optional(),
   amount: z.coerce
     .number({ message: 'Enter the amount you sent.' })
@@ -92,6 +111,7 @@ const submitSchema = z.object({
 
 export type SubmittedBooking = {
   packageName: string;
+  paymentModeName: string;
   date: string;
   time: string;
 };
@@ -119,6 +139,7 @@ export async function submitOnlineBooking(
     name: formData.get('name'),
     phone: formData.get('phone'),
     email: formData.get('email') ?? '',
+    paymentModeId: formData.get('paymentModeId') ?? '',
     notes: formData.get('notes') || undefined,
     amount: formData.get('amount') || undefined,
     receipt: formData.get('receipt') ?? '',
@@ -162,8 +183,12 @@ export async function submitOnlineBooking(
     };
   }
 
-  const pkg = await loadPublicPackage(input.packageId);
+  const [pkg, paymentMode] = await Promise.all([
+    loadPublicPackage(input.packageId),
+    loadPublicPaymentMode(input.paymentModeId),
+  ]);
   if (!pkg) return { ok: false, error: 'That package is no longer available.' };
+  if (!paymentMode) return { ok: false, error: 'Choose how you’ll pay.' };
 
   let bookingId: string;
   try {
@@ -194,9 +219,10 @@ export async function submitOnlineBooking(
           amountTotal: pkg.price,
           amountPaid: '0',
           paymentStatus: 'unpaid',
+          preferredPaymentModeId: paymentMode.id,
           notes: hasReceipt
             ? input.notes || null
-            : [input.notes, FACEBOOK_RECEIPT_NOTE].filter(Boolean).join('\n'),
+            : [input.notes, onlineBookingNote(paymentMode.name)].filter(Boolean).join('\n'),
           createdBy: null,
         })
         .returning({ id: bookings.id });
@@ -228,6 +254,7 @@ export async function submitOnlineBooking(
     summary: {
       ip,
       packageId: pkg.id,
+      paymentMode: paymentMode.name,
       ...(hasReceipt ? { claimedAmount: input.amount } : { receipt: 'facebook' }),
     },
   });
@@ -238,6 +265,7 @@ export async function submitOnlineBooking(
     ok: true,
     data: {
       packageName: pkg.name,
+      paymentModeName: paymentMode.name,
       date: fmtPhDate.format(startsAt),
       time: fmtPhTime.format(startsAt),
     },

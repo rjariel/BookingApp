@@ -10,9 +10,32 @@ export const BOOKING_LEAD_MIN = 60;
 export const BOOKING_STEP_MIN = 30;
 /** Where clients send their GCash payment screenshot (receipt upload is off for now). */
 export const STUDIO_FACEBOOK_URL = 'https://www.facebook.com/thestudioselfshoot/';
-/** Added to an online booking's notes when no receipt was uploaded, so staff know to check Facebook. */
-export const FACEBOOK_RECEIPT_NOTE =
-  'Online booking: GCash screenshot to be sent on the studio Facebook page (no receipt uploaded).';
+/** True for the mode paid in person at the studio (no screenshot to send). */
+export function paysAtStudio(modeName: string): boolean {
+  return modeName.trim().toLowerCase() === 'cash';
+}
+
+/**
+ * Order the payment modes offered on `/book`: GCash first (most clients use it),
+ * then Cash, then the rest by name.
+ */
+export function orderPaymentModes<T extends { name: string }>(modes: T[]): T[] {
+  const rank = (name: string) => {
+    const n = name.trim().toLowerCase();
+    return n === 'gcash' ? 0 : n === 'cash' ? 1 : 2;
+  };
+  return [...modes].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Added to an online booking's notes when no receipt was uploaded, so staff
+ * know where the payment proof will come from.
+ */
+export function onlineBookingNote(modeName: string): string {
+  return paysAtStudio(modeName)
+    ? `Online booking: will pay ${modeName.trim()} at the studio.`
+    : `Online booking: ${modeName.trim()} payment screenshot to be sent on the studio Facebook page (no receipt uploaded).`;
+}
 /** Online requests allowed per IP address per hour (spam guard). */
 export const BOOKING_REQUESTS_PER_HOUR = 5;
 

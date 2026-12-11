@@ -4,6 +4,9 @@ import {
   isBookableDate,
   lastBookableDate,
   normalizePhMobile,
+  onlineBookingNote,
+  orderPaymentModes,
+  paysAtStudio,
   RECEIPT_MAX_CHARS,
 } from './online-booking';
 
@@ -46,5 +49,30 @@ describe('booking window', () => {
     expect(isBookableDate('2027-02-07', '2026-12-08')).toBe(false);
     expect(isBookableDate('2026-12-07', '2026-12-08')).toBe(false);
     expect(isBookableDate('2026-13-01', '2026-12-08')).toBe(false);
+  });
+});
+
+describe('payment modes on /book', () => {
+  it('treats only Cash as paid at the studio', () => {
+    expect(paysAtStudio(' cash ')).toBe(true);
+    expect(paysAtStudio('GCash')).toBe(false);
+    expect(paysAtStudio('BDO')).toBe(false);
+  });
+
+  it('puts GCash first, then Cash, then the rest by name', () => {
+    const names = ['UnionBank', 'Cash', 'BDO', 'GCash', 'BPI'].map((name) => ({ name }));
+    expect(orderPaymentModes(names).map((m) => m.name)).toEqual([
+      'GCash',
+      'Cash',
+      'BDO',
+      'BPI',
+      'UnionBank',
+    ]);
+  });
+
+  it('writes a note staff can act on', () => {
+    expect(onlineBookingNote('Cash')).toBe('Online booking: will pay Cash at the studio.');
+    expect(onlineBookingNote('GCash')).toContain('GCash payment screenshot');
+    expect(onlineBookingNote('GCash')).toContain('Facebook');
   });
 });

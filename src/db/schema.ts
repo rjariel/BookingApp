@@ -243,6 +243,11 @@ export const bookings = pgTable('bookings', {
   addonsPaymentModeId: uuid('addons_payment_mode_id').references(() => paymentModes.id, {
     onDelete: 'set null',
   }),
+  // Mode of payment the client picked on `/book` (e.g. GCash, Cash). What they
+  // said they'd use, not a payment: money is still recorded in `booking_payments`.
+  preferredPaymentModeId: uuid('preferred_payment_mode_id').references(() => paymentModes.id, {
+    onDelete: 'set null',
+  }),
   notes: text('notes'),
   // Staff ticked "Walk-in" on the New Booking form: the client came to the
   // studio without booking ahead. Online bookings (`/book`) are never walk-ins.

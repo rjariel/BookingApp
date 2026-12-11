@@ -93,9 +93,7 @@ export default async function WaitingForApproval() {
                 <p className="mt-0.5 text-xs text-zinc-500">
                   MOP:{' '}
                   {(r.preferredMode ?? r.paidMode) || (
-                    <span className="font-medium text-amber-700 dark:text-amber-400">
-                      Not chosen
-                    </span>
+                    <span className="font-semibold text-red-600 dark:text-red-400">Not chosen</span>
                   )}
                 </p>
               </div>

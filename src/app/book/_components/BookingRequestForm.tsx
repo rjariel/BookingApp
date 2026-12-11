@@ -226,6 +226,8 @@ export default function BookingRequestForm({ packages, paymentModes, minDate, ma
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [startsAt, setStartsAt] = useState('');
   const [paymentModeId, setPaymentModeId] = useState('');
+  const [paymentMissing, setPaymentMissing] = useState(false);
+  const step4Ref = useRef<HTMLFieldSetElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<SubmittedBooking | null>(null);
   const [submitting, startSubmit] = useTransition();
@@ -275,7 +277,13 @@ export default function BookingRequestForm({ packages, paymentModes, minDate, ma
     };
     if (!packageId) return showError('Pick a package.');
     if (!startsAt) return showError('Pick a date and time.');
-    if (!paymentModeId) return showError('Choose how you’ll pay.');
+    if (!paymentModeId) {
+      // Show the message at step 4 itself, not only beside the button.
+      setPaymentMissing(true);
+      step4Ref.current?.scrollIntoView({ block: 'center' });
+      step4Ref.current?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus();
+      return;
+    }
 
     const fd = new FormData(form);
     fd.set('packageId', packageId);
@@ -565,9 +573,14 @@ export default function BookingRequestForm({ packages, paymentModes, minDate, ma
       </fieldset>
 
       {/* 4. Mode of payment — receipt upload is off for now; screenshots go to Facebook. */}
-      <fieldset className="flex flex-col gap-4">
+      <fieldset
+        ref={step4Ref}
+        className="flex flex-col gap-4"
+        aria-describedby={paymentMissing ? 'payment-mode-error' : undefined}
+      >
         <legend className={legendCls}>
-          <StepNumber n={4} /> How will you pay?
+          <StepNumber n={4} /> How will you pay?{' '}
+          <span className="text-sm font-normal text-zinc-500">(required)</span>
         </legend>
         <div className="flex flex-wrap gap-2">
           {paymentModes.map((m) => (
@@ -580,13 +593,26 @@ export default function BookingRequestForm({ packages, paymentModes, minDate, ma
                 name="paymentModeChoice"
                 value={m.id}
                 checked={paymentModeId === m.id}
-                onChange={() => setPaymentModeId(m.id)}
+                onChange={() => {
+                  setPaymentModeId(m.id);
+                  setPaymentMissing(false);
+                }}
+                required
                 className="sr-only"
               />
               {m.name}
             </label>
           ))}
         </div>
+        {paymentMissing && (
+          <p
+            id="payment-mode-error"
+            role="alert"
+            className="text-sm font-medium text-red-600 dark:text-red-400"
+          >
+            Choose how you’ll pay to send your booking.
+          </p>
+        )}
         {selected && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {selected.name} is {peso(parseFloat(selected.price))}. Any balance is paid at the

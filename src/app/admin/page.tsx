@@ -153,20 +153,20 @@ export default async function AdminDashboard({ searchParams }: Props) {
         </Suspense>
       </div>
 
-      {/* Pending bookings: staff check the payment, then Confirm or Cancel. */}
-      <Suspense fallback={null}>
-        <WaitingForApproval />
-      </Suspense>
-
-      {/* Bookings for the selected date, with the snapshot cards beside them on wide screens */}
+      {/* Left column, two sections: pending bookings (staff check the payment, then
+          Confirm or Cancel), then bookings for the selected date. The snapshot cards
+          sit beside them on wide screens. */}
       <div className="grid gap-8 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
+        <div className="flex min-w-0 flex-col gap-8 lg:col-span-2">
+          <Suspense fallback={null}>
+            <WaitingForApproval />
+          </Suspense>
           <Suspense fallback={<Skeleton className="h-48" />}>
             <TodaysBookings date={selectedDate} />
           </Suspense>
         </div>
         {/* Phones/tablets: the Today card comes first so the day's numbers are visible
-            without scrolling. lg: right column, lg:pt-8 lines it up with the list. */}
+            without scrolling. lg: right column, lg:pt-8 lines it up with the first list. */}
         <aside className="order-first lg:order-none lg:pt-8">
           <Suspense fallback={<Skeleton className="h-20" />}>
             <SnapshotBar isAdmin={isAdmin} />

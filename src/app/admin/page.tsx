@@ -15,6 +15,7 @@ import OnDutyToday from './_components/OnDutyToday';
 import ReceiptsToVerify from './_components/ReceiptsToVerify';
 import SnapshotBar from './_components/SnapshotBar';
 import TodaysBookings from './_components/TodaysBookings';
+import WaitingForApproval from './_components/WaitingForApproval';
 
 // Signed out, /admin shows the staff login (rendered by the admin layout).
 export async function generateMetadata() {
@@ -151,6 +152,11 @@ export default async function AdminDashboard({ searchParams }: Props) {
           <ReceiptsToVerify />
         </Suspense>
       </div>
+
+      {/* Pending bookings: staff check the payment, then Confirm or Cancel. */}
+      <Suspense fallback={null}>
+        <WaitingForApproval />
+      </Suspense>
 
       {/* Bookings for the selected date, with the snapshot cards beside them on wide screens */}
       <div className="grid gap-8 lg:grid-cols-3">

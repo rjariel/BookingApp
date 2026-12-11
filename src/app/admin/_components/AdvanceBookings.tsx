@@ -21,6 +21,7 @@ async function getAdvanceBookings() {
       startsAt: bookings.startsAt,
       endsAt: bookings.endsAt,
       amountTotal: bookings.amountTotal,
+      status: bookings.status,
       client: { name: clients.name },
       package: { name: packages.name },
     })
@@ -63,6 +64,12 @@ export default async function AdvanceBookings() {
                     <AdvanceIcon label="Advance booking: session on a later day" />
                   )}
                   <span className="truncate">{row.client?.name ?? '—'}</span>
+                  {/* Pending = staff still need to check the payment and Confirm. */}
+                  {row.status === 'pending' && (
+                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      For approval
+                    </span>
+                  )}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-zinc-500">
                   {row.package?.name} · {fmtDate.format(row.startsAt)},{' '}

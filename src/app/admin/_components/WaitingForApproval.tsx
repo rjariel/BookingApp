@@ -88,11 +88,14 @@ export default async function WaitingForApproval() {
                 <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                   ₱{parseFloat(r.amountTotal).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                 </p>
-                {(r.preferredMode ?? r.paidMode) && (
-                  <p className="mt-0.5 text-xs text-zinc-500">
-                    MOP: {r.preferredMode ?? r.paidMode}
-                  </p>
-                )}
+                {/* Always shown, so a booking with no mode (e.g. booked online before
+                    the mode was asked) is flagged instead of silently blank. */}
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  MOP:{' '}
+                  {(r.preferredMode ?? r.paidMode) || (
+                    <span className="font-semibold text-red-600 dark:text-red-400">Not chosen</span>
+                  )}
+                </p>
               </div>
             </Link>
           ))}

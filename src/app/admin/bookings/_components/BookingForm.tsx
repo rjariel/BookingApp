@@ -471,7 +471,7 @@ export default function BookingForm({
               {blocksTime && schedule && schedule.options.length > 0 && (
                 <div>
                   <p className="mb-2 text-xs text-zinc-500">
-                    Tap an open time, or type any time above.
+                    Tap an open time, or type a free time above.
                   </p>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                     {schedule.options.map((o) => {
@@ -526,7 +526,8 @@ export default function BookingForm({
                   role="alert"
                   className="rounded-md border-2 border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
                 >
-                  This time overlaps another booking that day. Double-check before saving.
+                  This time overlaps another booking that day (pending or confirmed). Choose a
+                  different time.
                 </p>
               )}
             </div>

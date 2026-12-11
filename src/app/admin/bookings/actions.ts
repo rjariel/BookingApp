@@ -23,7 +23,13 @@ import { startTimeOptions } from '@/lib/availability';
 import { recordBucketChange } from '@/lib/booking-payments';
 import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
-import { loadDaySchedule } from '@/lib/online-availability';
+import {
+  assertSlotFree,
+  loadDaySchedule,
+  lockBookingSlots,
+  SLOT_TAKEN_STAFF_ERROR,
+  SlotTakenError,
+} from '@/lib/online-availability';
 import { BOOKING_STEP_MIN } from '@/lib/online-booking';
 import { requireModule } from '@/lib/permissions';
 import {
@@ -300,6 +306,10 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
       const startsAt = new Date(startsAtStr);
       const endsAt = new Date(startsAt.getTime() + pkg.durationMin * 60_000);
 
+      // No overlap with any live booking, pending online ones included.
+      await lockBookingSlots(tx);
+      await assertSlotFree(tx, startsAt, endsAt);
+
       // 3. Snapshot add-on prices (so total is immutable after price changes)
       const addonPrices: Record<string, string> = {};
       if (addonLines.length > 0) {
@@ -466,6 +476,9 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     revalidatePath('/admin/bookings');
     return { ok: true, data: { id: bookingId } };
   } catch (err) {
+    if (err instanceof SlotTakenError) {
+      return { ok: false, conflict: true, error: SLOT_TAKEN_STAFF_ERROR };
+    }
     if (isExclusionViolation(err)) {
       return {
         ok: false,
@@ -1213,6 +1226,10 @@ export async function rebookBooking(
         throw new Error(`A "${current.status}" booking cannot be rebooked.`);
       }
 
+      // The new time must be free; the original is ignored (it's released below).
+      await lockBookingSlots(tx);
+      await assertSlotFree(tx, startsAt, endsAt, originalId);
+
       const [newBooking] = await tx
         .insert(bookings)
         .values({
@@ -1319,6 +1336,9 @@ export async function rebookBooking(
     revalidatePath(`/admin/bookings/${newBookingId}`);
     return { ok: true, data: { id: newBookingId } };
   } catch (err) {
+    if (err instanceof SlotTakenError) {
+      return { ok: false, conflict: true, error: SLOT_TAKEN_STAFF_ERROR };
+    }
     if (isExclusionViolation(err)) {
       return {
         ok: false,
@@ -1528,7 +1548,7 @@ export type DaySchedule = {
 /**
  * The PH day's start-time grid for the staff booking form. Unlike `/book` there
  * is no lead time and past times are included, so late entries still work.
- * Display only: staff can still type any time.
+ * Saving refuses a time that overlaps a live booking (see `assertSlotFree`).
  */
 export async function getDaySchedule(
   date: string,

@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, gte, lt, notInArray } from 'drizzle-orm';
+import { and, gt, gte, lt, ne, notInArray, sql } from 'drizzle-orm';
 import type { db } from '@/db';
 import { bookings } from '@/db/schema';
 import {
@@ -16,6 +16,52 @@ type Executor = typeof db | Tx;
 
 // Bookings that no longer hold their time.
 const RELEASED_STATUSES = ['cancelled', 'rebooked'] as const;
+
+/** Shown when a time overlaps a live booking (pending or confirmed). */
+export const SLOT_TAKEN_STAFF_ERROR =
+  'That time overlaps another booking (pending or confirmed). Choose a different time.';
+
+/** Thrown inside a transaction when the time is already held. */
+export class SlotTakenError extends Error {}
+
+/**
+ * One booking write at a time, across `/book` and the staff forms, so two
+ * people can't both take the same time between the check and the insert.
+ * Transaction-scoped: released on commit or rollback.
+ */
+export async function lockBookingSlots(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('online_booking'))`);
+}
+
+/**
+ * Throws `SlotTakenError` if [startsAt, endsAt) overlaps any booking that
+ * still holds its time — pending (waiting for approval) counts, whoever made
+ * it. `ignoreId` skips one booking (the original, when rebooking it). A
+ * 0-minute booking uses no studio time and never conflicts.
+ * Call after `lockBookingSlots` in the same transaction.
+ */
+export async function assertSlotFree(
+  tx: Tx,
+  startsAt: Date,
+  endsAt: Date,
+  ignoreId?: string,
+): Promise<void> {
+  if (endsAt <= startsAt) return;
+  const [hit] = await tx
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(
+      and(
+        lt(bookings.startsAt, endsAt),
+        gt(bookings.endsAt, startsAt),
+        gt(bookings.endsAt, bookings.startsAt),
+        notInArray(bookings.status, [...RELEASED_STATUSES]),
+        ignoreId ? ne(bookings.id, ignoreId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (hit) throw new SlotTakenError();
+}
 
 /**
  * One PH day's live bookings, opening hours and free ranges. Used by `/book`

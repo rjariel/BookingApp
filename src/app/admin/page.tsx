@@ -16,7 +16,11 @@ import ReceiptsToVerify from './_components/ReceiptsToVerify';
 import SnapshotBar from './_components/SnapshotBar';
 import TodaysBookings from './_components/TodaysBookings';
 
-export const metadata = { title: 'Dashboard' };
+// Signed out, /admin shows the staff login (rendered by the admin layout).
+export async function generateMetadata() {
+  const session = await auth();
+  return { title: session?.user ? 'Dashboard' : 'Staff sign-in · The Studio' };
+}
 
 async function getAllStaff() {
   return db
@@ -75,8 +79,11 @@ type Props = {
 };
 
 export default async function AdminDashboard({ searchParams }: Props) {
-  await requireModule('dashboard');
+  // Layouts and pages render in parallel: when signed out the layout shows the
+  // login instead of this page, so render nothing (and don't redirect to /admin).
   const session = await auth();
+  if (!session?.user) return null;
+  await requireModule('dashboard');
   const isAdmin = session?.user?.role === 'admin';
   const today = phDateStr();
   const { date: dateParam } = await searchParams;

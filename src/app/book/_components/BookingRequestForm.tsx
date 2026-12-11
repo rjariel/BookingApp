@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import MonthCalendar from '@/components/MonthCalendar';
 import { STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
+import { detailLines, durationText, peso } from '@/lib/package-format';
 import {
   getStartTimes,
   type StartTimeChoice,
@@ -27,29 +28,11 @@ type Props = {
   maxDate: string;
 };
 
-const peso = (n: number) =>
-  `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-
 const fmtTime = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila',
   hour: 'numeric',
   minute: '2-digit',
 });
-
-/** A package's details as single-line parts (blank lines and stray spaces dropped). */
-function detailLines(details: string | null): string[] {
-  return (details ?? '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-}
-
-function durationText(min: number): string {
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m ? `${h} hr ${m} min` : `${h} hr${h > 1 ? 's' : ''}`;
-}
 
 const inputCls =
   'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/30 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';

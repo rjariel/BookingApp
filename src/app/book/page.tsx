@@ -1,8 +1,6 @@
-import { and, asc, eq, gt } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
-import { db } from '@/db';
-import { packageImages, packages } from '@/db/schema';
+import { loadBookablePackages } from '@/lib/bookable-packages';
 import { lastBookableDate } from '@/lib/online-booking';
 import { packageImageUrl } from '@/lib/package-image';
 import { getOnlineBookingSettings, getStudioProfile } from '@/lib/store-settings';
@@ -19,22 +17,7 @@ export default async function BookPage() {
   await connection();
   const [studio, settings] = await Promise.all([getStudioProfile(), getOnlineBookingSettings()]);
 
-  const rows = settings.enabled
-    ? await db
-        .select({
-          id: packages.id,
-          name: packages.name,
-          price: packages.price,
-          durationMin: packages.durationMin,
-          details: packages.details,
-          imageUpdatedAt: packageImages.updatedAt,
-        })
-        .from(packages)
-        .leftJoin(packageImages, eq(packageImages.packageId, packages.id))
-        // Packages with no studio time (print-only visits) aren't booked online.
-        .where(and(eq(packages.active, true), gt(packages.durationMin, 0)))
-        .orderBy(asc(packages.price), asc(packages.name))
-    : [];
+  const rows = settings.enabled ? await loadBookablePackages() : [];
   const offered = rows.map(({ imageUpdatedAt, ...p }) => ({
     ...p,
     imageUrl: imageUpdatedAt ? packageImageUrl(p.id, imageUpdatedAt) : null,

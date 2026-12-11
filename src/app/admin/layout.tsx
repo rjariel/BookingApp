@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
 import { signOut } from '@/auth';
 import type { ModuleSlug } from '@/lib/permissions';
 import { getSessionWithModules } from '@/lib/permissions';
@@ -8,6 +8,10 @@ import MobileNav from './_components/MobileNav';
 import NavDropdown from './_components/NavDropdown';
 import NavLink from './_components/NavLink';
 import SettingsDropdown from './_components/SettingsDropdown';
+import StaffLogin from './_components/StaffLogin';
+
+// Staff-only: keep every admin page (and the login at /admin) out of search results.
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type NavItem = { href: string; label: string; module: ModuleSlug };
 type NavGroup = { label?: string; items: NavItem[] };
@@ -50,7 +54,15 @@ const SETTINGS_ITEMS: NavItem[] = [
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // Independent lookups — fetch together rather than one after the other.
   const [ctx, studio] = await Promise.all([getSessionWithModules(), getStudioProfile()]);
-  if (!ctx) redirect('/login');
+  // Signed out: /admin shows the staff login in place (deeper admin URLs are
+  // redirected here by proxy.ts). No admin header, nav or footer.
+  if (!ctx) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4">
+        <StaffLogin studio={studio} />
+      </main>
+    );
+  }
 
   const { user, modules } = ctx;
   const isAdmin = user.role === 'admin';
@@ -64,7 +76,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const signOutAction = async () => {
     'use server';
-    await signOut({ redirectTo: '/login' });
+    await signOut({ redirectTo: '/admin' });
   };
 
   return (

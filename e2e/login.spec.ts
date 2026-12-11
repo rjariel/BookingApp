@@ -1,20 +1,68 @@
 /**
- * Login page — auth boundary tests.
+ * Staff login at /admin — auth boundary tests.
  * These run WITHOUT a stored session (no storageState dependency).
- * They are placed in a separate file so the chromium project's
- * testIgnore: /auth\.setup\.ts/ doesn't also need to filter these.
  */
 import { expect, test } from '@playwright/test';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test('redirects unauthenticated requests to /login', async ({ page }) => {
+const email = process.env.TEST_ADMIN_EMAIL;
+const password = process.env.TEST_ADMIN_PASSWORD;
+
+test('signed out, /admin shows the staff login in place', async ({ page }) => {
+  const res = await page.goto('/admin');
+  expect(res?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByLabel('Email or username')).toBeVisible();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
+  await expect(page).toHaveTitle('Staff sign-in · The Studio');
+  expect(res?.headers()['x-robots-tag']).toContain('noindex');
+});
+
+test('deeper admin pages redirect to /admin with a callbackUrl', async ({ page }) => {
+  await page.goto('/admin/bookings');
+  await expect(page).toHaveURL(/\/admin\?callbackUrl=.*%2Fadmin%2Fbookings/);
+  await expect(page.getByLabel('Email or username')).toBeVisible();
+
+  test.skip(!email || !password, 'TEST_ADMIN_EMAIL / TEST_ADMIN_PASSWORD not set');
+  await page.getByLabel('Email or username').fill(email as string);
+  await page.getByLabel('Password').fill(password as string);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/admin\/bookings$/, { timeout: 15_000 });
+});
+
+test('/login permanently redirects to /admin, keeping the query string', async ({
+  page,
+  request,
+}) => {
+  const res = await request.get('/login?reset=1', { maxRedirects: 0 });
+  expect(res.status()).toBe(308);
+  expect(res.headers().location).toBe('/admin?reset=1');
+  expect(res.headers()['x-robots-tag']).toContain('noindex');
+
+  await page.goto('/login?reset=1');
+  await expect(page).toHaveURL(/\/admin\?reset=1$/);
+  await expect(page.getByText('Password updated. Sign in with your new password.')).toBeVisible();
+});
+
+test('signing in and out stays on /admin', async ({ page }) => {
+  test.skip(!email || !password, 'TEST_ADMIN_EMAIL / TEST_ADMIN_PASSWORD not set');
   await page.goto('/admin');
-  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel('Email or username').fill(email as string);
+  await page.getByLabel('Password').fill(password as string);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const signOut = page.getByRole('button', { name: 'Sign out' }).first();
+  await expect(signOut).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/admin$/);
+
+  await signOut.click();
+  await expect(page.getByLabel('Email or username')).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/admin$/);
 });
 
 test('shows error on wrong credentials', async ({ page }) => {
-  await page.goto('/login');
+  await page.goto('/admin');
   await page.getByLabel('Email or username').fill('nobody@example.com');
   await page.getByLabel('Password').fill('wrongpassword');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -27,7 +75,7 @@ test('shows error on wrong credentials', async ({ page }) => {
 });
 
 test('shows error on empty submission', async ({ page }) => {
-  await page.goto('/login');
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   // HTML5 required validation fires before the server action

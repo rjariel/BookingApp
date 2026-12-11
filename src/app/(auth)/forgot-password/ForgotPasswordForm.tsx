@@ -18,7 +18,7 @@ export default function ForgotPasswordForm() {
           If that address is registered, we sent a reset link. It expires in 1 hour.
         </p>
         <Link
-          href="/login"
+          href="/admin"
           className="text-sm text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
         >
           ← Back to sign in
@@ -70,7 +70,7 @@ export default function ForgotPasswordForm() {
       </form>
 
       <Link
-        href="/login"
+        href="/admin"
         className="text-sm text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
       >
         ← Back to sign in

@@ -4,6 +4,6 @@ import ForgotPasswordForm from './ForgotPasswordForm';
 
 export default function ForgotPasswordPage() {
   // Hidden until email delivery is configured (see passwordResetEnabled).
-  if (!passwordResetEnabled()) redirect('/login');
+  if (!passwordResetEnabled()) redirect('/admin');
   return <ForgotPasswordForm />;
 }

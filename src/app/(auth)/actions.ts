@@ -17,12 +17,29 @@ import { hashPassword } from '@/lib/password';
 
 export type SignInState = { error?: string } | null;
 
+/**
+ * Where to go after signing in: the admin page the visitor was sent away from
+ * (`callbackUrl`, a path or a same-site URL), else the dashboard. Anything
+ * outside /admin is ignored, so the form can't be used as an open redirect.
+ */
+function safeAdminRedirect(callbackUrl: unknown): string {
+  if (typeof callbackUrl !== 'string' || !callbackUrl) return '/admin';
+  try {
+    const url = new URL(callbackUrl, 'http://local.invalid');
+    const path = `${url.pathname}${url.search}`;
+    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return path;
+  } catch {
+    // Not a URL: fall through to the dashboard.
+  }
+  return '/admin';
+}
+
 export async function signInAction(_prev: SignInState, formData: FormData): Promise<SignInState> {
   try {
     await signIn('credentials', {
       login: formData.get('login'),
       password: formData.get('password'),
-      redirectTo: '/admin',
+      redirectTo: safeAdminRedirect(formData.get('callbackUrl')),
     });
   } catch (e) {
     if (e instanceof AuthError) {
@@ -137,5 +154,5 @@ export async function resetPasswordAction(
     entityId: row.userId,
   });
 
-  redirect('/login?reset=1');
+  redirect('/admin?reset=1');
 }

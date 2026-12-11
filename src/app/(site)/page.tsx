@@ -484,7 +484,9 @@ export default async function HomePage() {
         <div className="wrap">
           <span className="eyebrow">Why The Studio</span>
           <p className="why__statement">
-            No photographer. No pressure. No awkward posing.
+            No photographer. No pressure.
+            <br />
+            No awkward posing.
             <br />
             <span className="accent">Just you.</span>
           </p>

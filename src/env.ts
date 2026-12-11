@@ -10,6 +10,11 @@ const schema = z.object({
   AUTH_SECRET: z.string().min(1),
   AUTH_URL: z.string().url().optional(),
   RESEND_API_KEY: z.string().optional(),
+  // Website gallery (all optional: without them the site uses its bundled photos).
+  GOOGLE_DRIVE_GALLERY_FOLDER_ID: z.string().optional(),
+  GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().optional(),
+  GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: z.string().optional(),
+  GALLERY_SOURCE: z.enum(['drive', 'fixture', 'bundled']).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });
 

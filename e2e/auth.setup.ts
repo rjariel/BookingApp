@@ -24,15 +24,19 @@ setup('authenticate as admin', async ({ page }) => {
     );
   }
 
-  await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  // Signed out, /admin shows the staff login in place.
+  await page.goto('/admin');
+  await expect(page.getByLabel('Email or username')).toBeVisible();
 
   await page.getByLabel('Email or username').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  // Middleware redirects authenticated users to /admin
-  await page.waitForURL('/admin', { timeout: 15_000 });
+  // Signed in, the same URL shows the dashboard.
+  await expect(page.getByRole('button', { name: 'Sign out' }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page).toHaveURL(/\/admin$/);
 
   await page.context().storageState({ path: AUTH_FILE });
 });

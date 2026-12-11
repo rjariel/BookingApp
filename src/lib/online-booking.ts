@@ -8,6 +8,11 @@ export const BOOKING_DAYS_AHEAD = 60;
 export const BOOKING_LEAD_MIN = 60;
 /** Offered start times fall on this grid from the opening time. */
 export const BOOKING_STEP_MIN = 30;
+/** Where clients send their GCash payment screenshot (receipt upload is off for now). */
+export const STUDIO_FACEBOOK_URL = 'https://www.facebook.com/thestudioselfshoot/';
+/** Added to an online booking's notes when no receipt was uploaded, so staff know to check Facebook. */
+export const FACEBOOK_RECEIPT_NOTE =
+  'Online booking: GCash screenshot to be sent on the studio Facebook page (no receipt uploaded).';
 /** Online requests allowed per IP address per hour (spam guard). */
 export const BOOKING_REQUESTS_PER_HOUR = 5;
 

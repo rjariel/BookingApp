@@ -25,7 +25,7 @@ import {
   usesStudioTime,
 } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
-import { overpaidAmount } from '@/lib/pricing';
+import { addonUnitPrice, overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import AddonsPanel from '../_components/AddonsPanel';
 import AdvanceIcon from '../_components/AdvanceIcon';
@@ -63,6 +63,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       paymentStatus: bookings.paymentStatus,
       addonsAmountPaid: bookings.addonsAmountPaid,
       notes: bookings.notes,
+      walkIn: bookings.walkIn,
       createdAt: bookings.createdAt,
       rebookedFromId: bookings.rebookedFromId,
       client: { id: clients.id, name: clients.name, phone: clients.phone, email: clients.email },
@@ -148,7 +149,12 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .where(eq(bookingItems.bookingId, id)),
     // Every active add-on the studio offers (the add-ons picker isn't package-scoped)
     db
-      .select({ id: addons.id, name: addons.name, price: addons.price })
+      .select({
+        id: addons.id,
+        name: addons.name,
+        price: addons.price,
+        pricePercent: addons.pricePercent,
+      })
       .from(addons)
       .where(eq(addons.active, true))
       .orderBy(asc(addons.name)),
@@ -357,6 +363,11 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               )}
               <span className="truncate">{booking.client?.name ?? '—'}</span>
             </h1>
+            {booking.walkIn && (
+              <span className="shrink-0 rounded-full bg-yellow-300 px-2 py-0.5 text-[10px] font-semibold text-black">
+                Walk-in
+              </span>
+            )}
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               <span className="whitespace-nowrap rounded-full bg-zinc-900 px-3 py-1 text-sm font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
                 <span className="mr-1 text-[10px] font-medium tracking-wide text-zinc-300 uppercase dark:text-zinc-600">
@@ -517,7 +528,12 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               qty: r.qty,
               unitPrice: r.unitPrice,
             }))}
-            allAddons={allAddons}
+            allAddons={allAddons.map((a) => ({
+              id: a.id,
+              name: a.name,
+              // A % add-on (rescheduling fee) shows what it costs on this booking.
+              price: addonUnitPrice(a, parseFloat(booking.package?.price ?? '0')),
+            }))}
             addonsPaid={addonsAmountPaidNum}
             paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
             paymentModes={allPaymentModes}

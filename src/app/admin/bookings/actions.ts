@@ -19,11 +19,15 @@ import {
   stockLedger,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { startTimeOptions } from '@/lib/availability';
 import { recordBucketChange } from '@/lib/booking-payments';
 import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
+import { loadDaySchedule } from '@/lib/online-availability';
+import { BOOKING_STEP_MIN } from '@/lib/online-booking';
 import { requireModule } from '@/lib/permissions';
 import {
+  addonUnitPrice,
   calcBookingTotal,
   overpaidAmount,
   overpaymentNoteLine,
@@ -124,6 +128,7 @@ const createBookingSchema = z.object({
   packageId: z.string().uuid('Package is required'),
   startsAt: z.string().datetime({ offset: true }),
   notes: z.string().max(2000).optional(),
+  walkIn: z.boolean().default(false),
 
   addonsJson: z.string().optional().default('[]'),
   itemsJson: z.string().optional().default('[]'),
@@ -202,6 +207,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     packageId: formData.get('packageId'),
     startsAt: formData.get('startsAt'),
     notes: formData.get('notes') || undefined,
+    walkIn: formData.get('walkIn') === 'on',
     addonsJson: formData.get('addonsJson') || '[]',
     itemsJson: formData.get('itemsJson') || '[]',
     amountPaid: formData.get('amountPaid'),
@@ -226,6 +232,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
     packageId,
     startsAt: startsAtStr,
     notes,
+    walkIn,
     addonsJson,
     itemsJson,
     amountPaid,
@@ -297,10 +304,10 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
       const addonPrices: Record<string, string> = {};
       if (addonLines.length > 0) {
         const rows = await tx
-          .select({ id: addons.id, price: addons.price })
+          .select({ id: addons.id, price: addons.price, pricePercent: addons.pricePercent })
           .from(addons)
           .where(eq(addons.active, true));
-        for (const row of rows) addonPrices[row.id] = row.price;
+        for (const row of rows) addonPrices[row.id] = addonUnitPrice(row, parseFloat(pkg.price));
       }
 
       // Validate all add-on IDs are active
@@ -357,6 +364,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
           addonsAmountPaid: String(cappedAddonsAmountPaid),
           addonsPaymentModeId: cappedAddonsAmountPaid > 0 ? addonsPaymentModeId || null : null,
           notes: appendNoteLine(notes, overpayment.noteLine),
+          walkIn,
           createdBy: actorId,
         })
         .returning({ id: bookings.id });
@@ -449,6 +457,7 @@ export async function createBooking(formData: FormData): Promise<ActionResult<{ 
         packageId,
         addonCount: addonLines.length,
         itemCount: itemLines.length,
+        ...(walkIn && { walkIn }),
         ...(overpaidBy > 0 && { overpaidBy }),
         ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       },
@@ -922,16 +931,24 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
     return { ok: false, error: LOCKED_ADDONS_ERROR };
   }
 
+  const [pkg] = await db
+    .select({ price: packages.price })
+    .from(packages)
+    .where(eq(packages.id, booking.packageId))
+    .limit(1);
+  if (!pkg) return { ok: false, error: 'Package not found.' };
+
   // Price each line: existing lines keep their sold price; new ones must be active.
+  // A percentage add-on (rescheduling fee) is priced off the booking's package.
   const newIds = [...newQty.keys()].filter((addonId) => !currentById.has(addonId));
   const priceRows =
     newIds.length === 0
       ? []
       : await db
-          .select({ id: addons.id, price: addons.price })
+          .select({ id: addons.id, price: addons.price, pricePercent: addons.pricePercent })
           .from(addons)
           .where(and(inArray(addons.id, newIds), eq(addons.active, true)));
-  const newPrices = new Map(priceRows.map((r) => [r.id, r.price]));
+  const newPrices = new Map(priceRows.map((r) => [r.id, addonUnitPrice(r, parseFloat(pkg.price))]));
   const missing = newIds.find((addonId) => !newPrices.has(addonId));
   if (missing) return { ok: false, error: 'An add-on was not found or is no longer offered.' };
 
@@ -942,12 +959,6 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   }));
   const addonsTotal = priced.reduce((sum, l) => sum + parseFloat(l.unitPrice) * l.qty, 0);
 
-  const [pkg] = await db
-    .select({ price: packages.price })
-    .from(packages)
-    .where(eq(packages.id, booking.packageId))
-    .limit(1);
-  if (!pkg) return { ok: false, error: 'Package not found.' };
   const amountTotal = calcBookingTotal(
     parseFloat(pkg.price),
     priced.map((l) => ({ unitPrice: parseFloat(l.unitPrice), qty: l.qty })),
@@ -1503,4 +1514,47 @@ export async function clearBookingsForMonth(
   } catch (err) {
     return { ok: false, error: getErrorMessage(err, 'Failed to clear bookings.') };
   }
+}
+
+// ── getDaySchedule ─────────────────────────────────────────────────────
+
+export type DaySchedule = {
+  /** Start times on the grid for the chosen duration, marked open/booked/unavailable. */
+  options: { startsAt: string; status: 'open' | 'booked' | 'unavailable' }[];
+  /** Live bookings that day, to warn when a typed time overlaps one. */
+  busy: { startsAt: string; endsAt: string }[];
+};
+
+/**
+ * The PH day's start-time grid for the staff booking form. Unlike `/book` there
+ * is no lead time and past times are included, so late entries still work.
+ * Display only: staff can still type any time.
+ */
+export async function getDaySchedule(
+  date: string,
+  durationMin: number,
+): Promise<ActionResult<DaySchedule>> {
+  await requireModule('bookings');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'Pick a valid date.' };
+  if (!Number.isInteger(durationMin) || durationMin < 0 || durationMin > 24 * 60) {
+    return { ok: false, error: 'Pick a package.' };
+  }
+  const day = await loadDaySchedule(db, date);
+  const options = startTimeOptions(
+    day.free,
+    day.rows,
+    durationMin,
+    day.windowStart,
+    day.windowEnd,
+    BOOKING_STEP_MIN,
+  );
+  return {
+    ok: true,
+    data: {
+      options: options.map((o) => ({ startsAt: o.startsAt.toISOString(), status: o.status })),
+      busy: day.rows
+        .filter((r) => r.endsAt > r.startsAt)
+        .map((r) => ({ startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString() })),
+    },
+  };
 }

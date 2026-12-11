@@ -37,8 +37,10 @@ import {
   loadDailyBookingPayments,
   loadDailyNonCashByMode,
   loadDailyPayments,
+  loadDailySales,
   loadOverpayments,
   loadPrepaidSessions,
+  salesDay,
 } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
@@ -74,15 +76,16 @@ function monthDayBounds(year: number, month: number): { start: string; end: stri
 }
 
 /**
- * Total booking income for a month, counted on the days the payments were
- * collected. Includes deposits on bookings later cancelled, no-show or
- * rebooked (deposits are non-refundable).
+ * Total booking sales for a month, each payment on its sales day: an advance
+ * payment counts in the month of its session, not the month it was paid.
+ * Includes deposits on bookings later cancelled, no-show or rebooked
+ * (deposits are non-refundable).
  */
 async function getMonthlyIncome(year: number, month: number): Promise<number> {
   const { start, end } = monthDayBounds(year, month);
-  const days = await loadDailyPayments(start, end);
+  const days = await loadDailySales(start, end);
   let total = 0;
-  for (const d of days.values()) total += d.total;
+  for (const amount of days.values()) total += amount;
   return Math.round(total * 100) / 100;
 }
 
@@ -145,14 +148,13 @@ async function getMonthlySalaries(_year: number, _month: number): Promise<number
 }
 
 /**
- * Package payments for the month, by package, counted on the days the money
- * was collected (the `booking_payments` ledger), like the rest of the report:
- * an advance booking's deposit lands in the month it was paid, not the month
- * of the booking or the session. Revenue includes add-ons, as before
+ * Package sales for the month, by package, each payment on its sales day like
+ * the rest of the report: an advance booking's deposit lands in the month of
+ * its session, not the month it was paid. Revenue includes add-ons, as before
  * (`amount_paid` did). No booking-status filter: deposits are non-refundable,
  * so the breakdown sums to the month's income. `count` is the bookings with
- * money collected this month; a deposit and a balance paid in different
- * months count the booking in both.
+ * sales this month; a balance paid in a later month than the session counts
+ * the booking in both.
  */
 export async function getPackagesTally(year: number, month: number): Promise<PackageTally[]> {
   await requireModule('cashflow');
@@ -167,10 +169,12 @@ export async function getPackagesTally(year: number, month: number): Promise<Pac
         paid: sql<string>`SUM(${bookingPayments.amount})`.as('paid'),
       })
       .from(bookingPayments)
+      .innerJoin(bookings, eq(bookingPayments.bookingId, bookings.id))
       .where(
         and(
-          gte(bookingPayments.paidAt, new Date(`${start}T00:00:00+08:00`)),
           lt(bookingPayments.paidAt, new Date(`${end}T00:00:00+08:00`)),
+          sql`${salesDay} >= ${start}`,
+          sql`${salesDay} < ${end}`,
         ),
       )
       .groupBy(bookingPayments.bookingId),
@@ -207,11 +211,11 @@ export async function getMonthlyTrend(year: number, month: number): Promise<Dail
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 1);
 
-  // Daily income, on the days payments were collected
+  // Daily sales, an advance payment on its session day
   const { start, end } = monthDayBounds(year, month);
-  const incomeByDay = Array.from(await loadDailyPayments(start, end), ([date, d]) => ({
+  const incomeByDay = Array.from(await loadDailySales(start, end), ([date, total]) => ({
     date,
-    total: d.total,
+    total,
   }));
 
   // Daily expenses
@@ -302,7 +306,7 @@ export async function getMonthlyReport(year: number, month: number): Promise<Rep
 /**
  * The day's payments plus sessions that day paid in advance. A session that
  * also had money collected today (add-ons, the balance) already has its own
- * row, which shows the earlier payments too, so it isn't listed twice.
+ * row, which shows and counts the earlier payments too, so it isn't listed twice.
  */
 function withPrepaidSessions(
   paid: DayBookingPayment[],
@@ -333,10 +337,17 @@ export interface AuditDay {
   date: string;
   dayNumber: number;
   inMonth: boolean;
+  /** Sales counted that day (Total paid): an advance payment counts on its session day. */
   income: number;
-  /** Part of `income` paid in cash (into the drawer); GCash etc. excluded. */
+  /** Money collected that day, every method (`cash` + `nonCash`). */
+  received: number;
+  /** Part of `received` collected for sessions on later days (not in today's sales). */
+  heldForLater: number;
+  /** Part of `income` paid on earlier days for today's sessions. */
+  fromEarlier: number;
+  /** Part of `received` paid in cash (into the drawer); GCash etc. excluded. */
   cash: number;
-  /** Part of `income` paid by GCash, bank transfer and other non-cash methods. */
+  /** Part of `received` paid by GCash, bank transfer and other non-cash methods. */
   nonCash: number;
   /** `nonCash` split by payment method, largest first. */
   nonCashByMode: { mode: string; amount: number }[];
@@ -352,7 +363,10 @@ export interface AuditDay {
   repayments: number;
   /** Bookings paid that day where the amount collected exceeds the total. */
   overpayments: AuditOverpayment[];
-  /** Each booking paid that day (client, package, amount); sums to `income`. */
+  /**
+   * Each booking paid that day, plus sessions that day paid before; their
+   * `counted` amounts sum to `income`.
+   */
   bookingPayments: Omit<DayBookingPayment, 'date'>[];
   /** Cash in the drawer at the start of the day (previous EOD or opening count). */
   startCash: number | null;
@@ -434,10 +448,10 @@ function weekEndOf(dateStr: string): string {
 
 /**
  * Per-day audit figures for every date in [start, endInclusive] (PH calendar
- * dates). Income is auto-computed from bookings (packages + add-ons, any
- * payment mode), bucketed by the date each payment was collected (the
- * booking payment ledger), so an advance booking's deposit lands on the day
- * it was paid and a balance paid at the session lands on the session day.
+ * dates). Income (sales) is auto-computed from bookings (packages + add-ons,
+ * any payment mode), each payment on its sales day: an advance booking's
+ * deposit counts on the session day, with the balance paid there. Cash and
+ * non-cash figures (and the drawer) follow the day the money was collected.
  * Expenses pulls every Expenses-module entry regardless of type, broken down
  * per item.
  *
@@ -467,9 +481,10 @@ async function loadAuditDays(
     .limit(1);
   const flowStart = anchor ? addDays(anchor.date, 1) : start;
 
-  // Booking income comes from the payment ledger, so each payment counts on
-  // the day it was collected (see src/lib/booking-payments.ts).
+  // Booking income comes from the payment ledger: sales on the sales day,
+  // money in on the day it was collected (see src/lib/booking-payments.ts).
   const [
+    sales,
     payments,
     nonCashByMode,
     bookingPaymentsByDay,
@@ -481,6 +496,7 @@ async function loadAuditDays(
     advanceRows,
     openings,
   ] = await Promise.all([
+    loadDailySales(start, endExclusive),
     loadDailyPayments(flowStart, endExclusive),
     loadDailyNonCashByMode(start, endExclusive),
     loadDailyBookingPayments(start, endExclusive),
@@ -579,9 +595,22 @@ async function loadAuditDays(
     if (date < start) return;
     const reported = dailyReported.get(date) ?? null;
     const { start: startCash, expected } = drawer[i] ?? { start: null, expected: null };
+    const lines = withPrepaidSessions(
+      bookingPaymentsByDay.get(date) ?? [],
+      prepaidByDay.get(date) ?? [],
+    );
     days.push({
       date,
-      income: payments.get(date)?.total ?? 0,
+      income: sales.get(date) ?? 0,
+      received: payments.get(date)?.total ?? 0,
+      heldForLater: round2(
+        lines.filter((b) => b.sessionDate > date).reduce((sum, b) => sum + b.amount, 0),
+      ),
+      fromEarlier: round2(
+        lines
+          .filter((b) => b.sessionDate === date)
+          .reduce((sum, b) => sum + b.counted - b.amount, 0),
+      ),
       cash: payments.get(date)?.cash ?? 0,
       nonCash: round2((payments.get(date)?.total ?? 0) - (payments.get(date)?.cash ?? 0)),
       nonCashByMode: nonCashByMode.get(date) ?? [],
@@ -592,10 +621,7 @@ async function loadAuditDays(
       advancesOut: round2(dailyAdvancesOut.get(date) ?? 0),
       repayments: dailyRepayments.get(date) ?? 0,
       overpayments: dailyOverpayments.get(date) ?? [],
-      bookingPayments: withPrepaidSessions(
-        bookingPaymentsByDay.get(date) ?? [],
-        prepaidByDay.get(date) ?? [],
-      ).map(({ date: _, ...b }) => b),
+      bookingPayments: lines.map(({ date: _, ...b }) => b),
       startCash,
       expectedCash: expected,
       reported,

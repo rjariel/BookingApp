@@ -2,7 +2,7 @@
 
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
@@ -246,10 +246,25 @@ function DayDetail({
               label="Total paid"
               value={fmt(d.income)}
               tone={toneFor(d.income, TONE.total)}
+              detail={
+                d.fromEarlier >= 0.01 ? `incl. ${fmt(d.fromEarlier)} paid in advance` : undefined
+              }
             />
-            <SummaryRow label="Cash" value={fmt(d.cash)} tone={toneFor(d.cash, TONE.cash)} />
+            {d.heldForLater >= 0.01 && (
+              <SummaryRow
+                label="Advance for later sessions"
+                value={fmt(d.heldForLater)}
+                tone="text-violet-600 dark:text-violet-400"
+                detail="counts on the session day"
+              />
+            )}
             <SummaryRow
-              label="Non-cash"
+              label="Cash received"
+              value={fmt(d.cash)}
+              tone={toneFor(d.cash, TONE.cash)}
+            />
+            <SummaryRow
+              label="Non-cash received"
               value={fmt(d.nonCash)}
               tone={toneFor(d.nonCash, TONE.nonCash)}
               detail={d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')}
@@ -266,7 +281,7 @@ function DayDetail({
           </div>
         </section>
 
-        <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
+        <BookingPaymentList key={d.date} date={d.date} items={d.bookingPayments} total={d.income} />
 
         {/* Cash in the studio */}
         <section>
@@ -481,10 +496,21 @@ function Line({
   );
 }
 
+/** Bookings shown before "Show more", so the day card keeps a steady height. */
+const PAID_PREVIEW_COUNT = 4;
+
+/** Booking statuses whose money is a forfeited deposit rather than a session. */
+const STATUS_NOTE: Record<string, string> = {
+  cancelled: 'cancelled',
+  no_show: 'no-show',
+  rebooked: 'rebooked',
+};
+
 /**
- * Who paid that day: one row per booking, adding up to Total paid. Sessions
- * that day paid in advance are listed too (`sessionOnly`, amount 0), so staff
- * see them on the shoot day without them counting as that day's sales.
+ * Who paid that day, and that day's sessions paid in advance, one row per
+ * booking. Each row shows what it adds to Total paid (`counted`): an advance
+ * for a later session is shown greyed out with the day it counts on, and a
+ * session paid in advance counts in full on its day.
  */
 function BookingPaymentList({
   date,
@@ -496,6 +522,9 @@ function BookingPaymentList({
   items: AuditDay['bookingPayments'];
   total: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const hiddenCount = Math.max(0, items.length - PAID_PREVIEW_COUNT);
+  const shown = expanded ? items : items.slice(0, PAID_PREVIEW_COUNT);
   return (
     <section>
       <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -509,8 +538,11 @@ function BookingPaymentList({
       {items.length === 0 ? (
         <p className="text-sm text-zinc-400">No booking payments this day.</p>
       ) : (
-        <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-          {items.map((b) => (
+        <ul
+          id={`paid-list-${date}`}
+          className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
+        >
+          {shown.map((b) => (
             <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
                 <p className="flex min-w-0 items-center gap-1.5">
@@ -548,21 +580,47 @@ function BookingPaymentList({
                       · for {format(parseISO(b.sessionDate), 'MMM d')}
                     </span>
                   )}
+                  {STATUS_NOTE[b.status] && (
+                    <span className="ml-1.5 text-red-600 dark:text-red-400">
+                      · {STATUS_NOTE[b.status]}
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                {b.sessionOnly ? (
-                  <p className="text-xs text-zinc-400" title="Paid on an earlier day">
-                    not in today’s sales
-                  </p>
+                {b.sessionDate > date ? (
+                  <>
+                    <p className="font-medium text-zinc-400 dark:text-zinc-500">{fmt(b.amount)}</p>
+                    <p className="text-xs text-violet-600 dark:text-violet-400">
+                      counts on {format(parseISO(b.sessionDate), 'MMM d')}
+                    </p>
+                  </>
                 ) : (
-                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.amount)}</p>
+                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{fmt(b.counted)}</p>
+                )}
+                {!b.sessionOnly && b.sessionDate === date && b.paidBefore >= 0.01 && (
+                  <p className="text-xs text-zinc-500">{fmt(b.amount)} paid today</p>
                 )}
                 <BalanceNote booking={b} date={date} />
                 <EarlierPayments payments={b.earlierPayments} />
               </div>
             </li>
           ))}
+          {hiddenCount > 0 && (
+            <li className="py-1.5">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                aria-controls={`paid-list-${date}`}
+                className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+              >
+                {expanded
+                  ? 'Show fewer'
+                  : `Show ${hiddenCount} more booking${hiddenCount === 1 ? '' : 's'}`}
+              </button>
+            </li>
+          )}
           <li className="flex items-center justify-between gap-4 pt-2 font-medium text-zinc-800 dark:text-zinc-200">
             <span>Total paid</span>
             <span className={toneFor(total, TONE.total)}>{fmt(total)}</span>
@@ -588,7 +646,7 @@ function BalanceNote({
       <p className="text-xs text-amber-700 dark:text-amber-400/90">{fmt(b.balanceAfter)} balance</p>
     );
   }
-  if (b.paidBefore >= 0.01) {
+  if (b.paidBefore >= 0.01 && b.sessionDate !== date) {
     return <p className="text-xs text-zinc-500">final payment of {fmt(b.bookingTotal)}</p>;
   }
   return null;

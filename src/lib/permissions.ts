@@ -78,7 +78,7 @@ export async function hasModule(module: ModuleSlug): Promise<boolean> {
  */
 export async function requireModule(module: ModuleSlug): Promise<string> {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin');
 
   const allowed = await getUserModules(
     session.user.id,
@@ -112,7 +112,7 @@ export async function getSessionWithModules() {
  */
 export async function requireAdminPage(): Promise<string> {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin');
   if (session.user.role !== 'admin') redirect('/admin/forbidden');
   return session.user.id;
 }

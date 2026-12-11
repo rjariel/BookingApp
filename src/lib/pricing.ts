@@ -19,6 +19,19 @@ export function calcBookingTotal(packagePrice: number, addons: AddonLine[] = [])
   return round2(packagePrice + addonsTotal);
 }
 
+/**
+ * An add-on's unit price for a booking, as a numeric(10,2) string. Fixed-price
+ * add-ons cost `price`; a percentage add-on (`pricePercent` set, e.g. the
+ * rescheduling fee at 50) costs that share of the booking's package price.
+ */
+export function addonUnitPrice(
+  addon: { price: string; pricePercent: string | null },
+  packagePrice: number,
+): string {
+  if (addon.pricePercent === null) return addon.price;
+  return round2((packagePrice * parseFloat(addon.pricePercent)) / 100).toFixed(2);
+}
+
 /** Derive payment status from the total owed and the amount paid so far. */
 export function paymentStatusFor(total: number, paid: number): 'unpaid' | 'partial' | 'paid' {
   if (paid <= 0) return 'unpaid';

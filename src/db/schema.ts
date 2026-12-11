@@ -178,6 +178,9 @@ export const addons = pgTable('addons', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
   price: numeric('price', { precision: 10, scale: 2 }).notNull().default('0'),
+  // When set, the add-on costs this % of the booking's package price instead of
+  // `price` (e.g. 50 for the rescheduling fee). Priced when added to a booking.
+  pricePercent: numeric('price_percent', { precision: 5, scale: 2 }),
   // NULL = global add-on; set = custom add-on for that package
   packageId: uuid('package_id').references(() => packages.id, { onDelete: 'cascade' }),
   active: boolean('active').notNull().default(true),
@@ -241,6 +244,9 @@ export const bookings = pgTable('bookings', {
     onDelete: 'set null',
   }),
   notes: text('notes'),
+  // Staff ticked "Walk-in" on the New Booking form: the client came to the
+  // studio without booking ahead. Online bookings (`/book`) are never walk-ins.
+  walkIn: boolean('walk_in').notNull().default(false),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   // Set on the *new* booking when it was created by rebooking an earlier one.
   // The original booking's status flips to 'rebooked' when this is set.

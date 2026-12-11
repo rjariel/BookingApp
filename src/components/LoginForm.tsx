@@ -9,6 +9,7 @@ function LoginFormInner({ showForgotPassword }: { showForgotPassword: boolean })
   const [state, action, pending] = useActionState<SignInState, FormData>(signInAction, null);
   const params = useSearchParams();
   const wasReset = params.get('reset') === '1';
+  const callbackUrl = params.get('callbackUrl') ?? '';
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,6 +29,7 @@ function LoginFormInner({ showForgotPassword }: { showForgotPassword: boolean })
       )}
 
       <form action={action} className="flex flex-col gap-5">
+        <input type="hidden" name="callbackUrl" value={callbackUrl} />
         <div className="flex flex-col gap-1.5">
           <label htmlFor="login" className="text-sm font-medium">
             Email or username

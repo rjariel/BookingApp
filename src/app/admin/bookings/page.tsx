@@ -33,6 +33,7 @@ export default async function BookingsPage({ searchParams }: Props) {
       startsAt: bookings.startsAt,
       endsAt: bookings.endsAt,
       amountTotal: bookings.amountTotal,
+      walkIn: bookings.walkIn,
       client: { name: clients.name },
       package: { name: packages.name },
       receiptId: bookingReceipts.id,
@@ -108,6 +109,11 @@ export default async function BookingsPage({ searchParams }: Props) {
                     <AdvanceIcon label="Advance booking: session on a later day" />
                   )}
                   <span className="truncate">{row.client?.name ?? '—'}</span>
+                  {row.walkIn && (
+                    <span className="shrink-0 rounded-full bg-yellow-300 px-2 py-0.5 text-[10px] font-semibold text-black">
+                      Walk-in
+                    </span>
+                  )}
                   {row.receiptId && !row.receiptVerifiedAt && row.status === 'pending' && (
                     <span className="shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-white">
                       To verify

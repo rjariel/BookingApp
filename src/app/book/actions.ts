@@ -7,10 +7,12 @@ import { z } from 'zod';
 import { db } from '@/db';
 import { activityLog, bookingReceipts, bookings, clients, packages } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { loadBookableStartTimes } from '@/lib/online-availability';
+import type { StartTimeStatus } from '@/lib/availability';
+import { loadBookableStartTimes, loadStartTimeOptions } from '@/lib/online-availability';
 import {
   BOOKING_REQUESTS_PER_HOUR,
   checkReceiptDataUrl,
+  FACEBOOK_RECEIPT_NOTE,
   isBookableDate,
   normalizePhMobile,
 } from '@/lib/online-booking';
@@ -18,9 +20,13 @@ import { getOnlineBookingSettings } from '@/lib/store-settings';
 import { fmtPhDate, fmtPhTime, phDateStr } from '@/lib/timezone';
 
 // Public, unauthenticated actions behind `/book`. Everything a client sends is
-// re-checked here: the package, the start time against live availability, and
-// the receipt image. Nothing touches the payment ledger — the claimed amount is
-// only recorded as a claim until staff verify the receipt.
+// re-checked here: the package and the start time against live availability.
+// Nothing touches the payment ledger.
+//
+// Receipt upload is switched off on the form for now: clients send their GCash
+// screenshot to the studio's Facebook page instead, and the booking gets a note
+// saying so. A receipt (with its claimed amount) is still accepted if sent, so
+// turning the upload back on is a form-only change.
 
 export type PublicResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -43,10 +49,12 @@ async function loadPublicPackage(packageId: string) {
 
 // ── getStartTimes ──────────────────────────────────────────────────────
 
+export type StartTimeChoice = { startsAt: string; status: StartTimeStatus };
+
 export async function getStartTimes(
   date: string,
   packageId: string,
-): Promise<PublicResult<string[]>> {
+): Promise<PublicResult<StartTimeChoice[]>> {
   const settings = await getOnlineBookingSettings();
   if (!settings.enabled) return { ok: false, error: CLOSED };
   if (!isBookableDate(date, phDateStr())) return { ok: false, error: 'Pick a valid date.' };
@@ -57,8 +65,11 @@ export async function getStartTimes(
   const pkg = await loadPublicPackage(packageId);
   if (!pkg) return { ok: false, error: 'That package is no longer available.' };
 
-  const starts = await loadBookableStartTimes(db, date, pkg.durationMin);
-  return { ok: true, data: starts.map((d) => d.toISOString()) };
+  const options = await loadStartTimeOptions(db, date, pkg.durationMin);
+  return {
+    ok: true,
+    data: options.map((o) => ({ startsAt: o.startsAt.toISOString(), status: o.status })),
+  };
 }
 
 // ── submitOnlineBooking ────────────────────────────────────────────────
@@ -74,7 +85,8 @@ const submitSchema = z.object({
   amount: z.coerce
     .number({ message: 'Enter the amount you sent.' })
     .positive('Enter the amount you sent.')
-    .max(1_000_000, 'Check the amount you sent.'),
+    .max(1_000_000, 'Check the amount you sent.')
+    .optional(),
   receipt: z.string(),
 });
 
@@ -82,7 +94,6 @@ export type SubmittedBooking = {
   packageName: string;
   date: string;
   time: string;
-  amount: number;
 };
 
 async function clientIp(): Promise<string> {
@@ -109,7 +120,7 @@ export async function submitOnlineBooking(
     phone: formData.get('phone'),
     email: formData.get('email') ?? '',
     notes: formData.get('notes') || undefined,
-    amount: formData.get('amount'),
+    amount: formData.get('amount') || undefined,
     receipt: formData.get('receipt') ?? '',
   });
   if (!parsed.success) {
@@ -120,8 +131,13 @@ export async function submitOnlineBooking(
   const phone = normalizePhMobile(input.phone);
   if (!phone) return { ok: false, error: 'Enter a PH mobile number, e.g. 0917 123 4567.' };
 
-  const receipt = checkReceiptDataUrl(input.receipt);
-  if (!receipt.ok) return { ok: false, error: receipt.error };
+  // Optional while the upload is off; checked in full when one is sent.
+  const hasReceipt = input.receipt !== '';
+  if (hasReceipt) {
+    const receipt = checkReceiptDataUrl(input.receipt);
+    if (!receipt.ok) return { ok: false, error: receipt.error };
+    if (input.amount === undefined) return { ok: false, error: 'Enter the amount you sent.' };
+  }
 
   if (!isBookableDate(input.date, phDateStr())) return { ok: false, error: 'Pick a valid date.' };
   const startsAt = new Date(input.startsAt);
@@ -178,17 +194,21 @@ export async function submitOnlineBooking(
           amountTotal: pkg.price,
           amountPaid: '0',
           paymentStatus: 'unpaid',
-          notes: input.notes || null,
+          notes: hasReceipt
+            ? input.notes || null
+            : [input.notes, FACEBOOK_RECEIPT_NOTE].filter(Boolean).join('\n'),
           createdBy: null,
         })
         .returning({ id: bookings.id });
       if (!booking) throw new Error('Failed to save your booking.');
 
-      await tx.insert(bookingReceipts).values({
-        bookingId: booking.id,
-        image: input.receipt,
-        claimedAmount: input.amount.toFixed(2),
-      });
+      if (hasReceipt && input.amount !== undefined) {
+        await tx.insert(bookingReceipts).values({
+          bookingId: booking.id,
+          image: input.receipt,
+          claimedAmount: input.amount.toFixed(2),
+        });
+      }
 
       return booking.id;
     });
@@ -205,7 +225,11 @@ export async function submitOnlineBooking(
     action: 'online_booking',
     entityType: 'booking',
     entityId: bookingId,
-    summary: { ip, packageId: pkg.id, claimedAmount: input.amount },
+    summary: {
+      ip,
+      packageId: pkg.id,
+      ...(hasReceipt ? { claimedAmount: input.amount } : { receipt: 'facebook' }),
+    },
   });
 
   revalidatePath('/admin');
@@ -216,7 +240,6 @@ export async function submitOnlineBooking(
       packageName: pkg.name,
       date: fmtPhDate.format(startsAt),
       time: fmtPhTime.format(startsAt),
-      amount: input.amount,
     },
   };
 }

@@ -117,3 +117,51 @@ export function bookableStartTimes(
   }
   return starts;
 }
+
+export type StartTimeStatus = 'open' | 'booked' | 'unavailable';
+export type StartTimeOption = { startsAt: Date; status: StartTimeStatus };
+
+/**
+ * Every start time on the `stepMin` grid for a session of `durationMin` minutes,
+ * each marked so the booking form can show taken times instead of hiding them:
+ * - `open`: bookable (same rule as `bookableStartTimes`);
+ * - `booked`: the start falls inside an existing booking;
+ * - `unavailable`: free at that moment, but the session would run into a booking.
+ * Starts before `earliest` or that would run past closing are left out.
+ *
+ * @param free        Free ranges from `computeFreeSlots` for one day.
+ * @param bookings    The same live bookings `free` was computed from.
+ * @param windowStart The day's opening instant (grid origin).
+ * @param windowEnd   The day's closing instant.
+ */
+export function startTimeOptions(
+  free: TimeRange[],
+  bookings: BookingSlot[],
+  durationMin: number,
+  windowStart: Date,
+  windowEnd: Date,
+  stepMin = 30,
+  earliest?: Date,
+): StartTimeOption[] {
+  if (durationMin <= 0 || stepMin <= 0) return [];
+  const stepMs = stepMin * 60_000;
+  const durMs = durationMin * 60_000;
+  const origin = windowStart.getTime();
+  const from = Math.max(origin, earliest?.getTime() ?? origin);
+  const open = new Set(
+    bookableStartTimes(free, durationMin, windowStart, stepMin, earliest).map((d) => d.getTime()),
+  );
+  const taken = bookings.filter((b) => b.endsAt > b.startsAt);
+
+  const options: StartTimeOption[] = [];
+  let t = origin + Math.ceil((from - origin) / stepMs) * stepMs;
+  for (; t + durMs <= windowEnd.getTime(); t += stepMs) {
+    let status: StartTimeStatus = 'unavailable';
+    if (open.has(t)) status = 'open';
+    else if (taken.some((b) => b.startsAt.getTime() <= t && t < b.endsAt.getTime())) {
+      status = 'booked';
+    }
+    options.push({ startsAt: new Date(t), status });
+  }
+  return options;
+}

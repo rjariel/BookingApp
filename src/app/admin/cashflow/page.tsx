@@ -69,7 +69,7 @@ function varianceBadge(variance: number) {
 export default async function CashFlowPage() {
   await requireModule('cashflow');
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin');
 
   const isAdmin = session.user.role === 'admin';
   const userId = session.user.id;

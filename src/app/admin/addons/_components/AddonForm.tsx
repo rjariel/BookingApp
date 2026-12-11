@@ -37,6 +37,21 @@ export default function AddonForm({ addon, action, submitLabel }: Props) {
         placeholder="0.00"
         defaultValue={addon ? String(addon.price) : '0'}
       />
+      <div>
+        <Field
+          label="Or % of the package price"
+          name="pricePercent"
+          type="text"
+          inputMode="decimal"
+          placeholder="e.g. 50"
+          defaultValue={addon?.pricePercent ? String(Number(addon.pricePercent)) : ''}
+        />
+        <p className="mt-1 text-xs text-zinc-500">
+          Leave blank for a fixed price. When set, the price above is ignored and the add-on costs
+          this share of the booking’s package, worked out when it’s added (e.g. Rescheduling fee =
+          50).
+        </p>
+      </div>
 
       <button
         type="submit"

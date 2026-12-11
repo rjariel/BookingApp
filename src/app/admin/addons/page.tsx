@@ -50,7 +50,9 @@ export default async function AddonsPage() {
                   {addon.name}
                 </td>
                 <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
-                  ₱{Number(addon.price).toFixed(2)}
+                  {addon.pricePercent !== null
+                    ? `${Number(addon.pricePercent)}% of package`
+                    : `₱${Number(addon.price).toFixed(2)}`}
                 </td>
                 <td className="px-4 py-3">
                   <span

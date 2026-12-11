@@ -1,0 +1,151 @@
+{
+  "folders": [
+    {
+      "id": "fe-featured",
+      "name": "Featured",
+      "files": []
+    },
+    {
+      "id": "fe-solo",
+      "name": "Solo",
+      "files": [
+        {
+          "id": "fe-solo-1",
+          "name": "s-0.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-01T23:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-solo-1",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-solo-2",
+          "name": "s-1.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T00:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-solo-2",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-solo-3",
+          "name": "s-2.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T01:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-solo-3",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-solo-4",
+          "name": "s-3.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T02:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-solo-4",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-solo-5",
+          "name": "s-4.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T03:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-solo-5",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        }
+      ]
+    },
+    {
+      "id": "fe-friends",
+      "name": "Friends",
+      "files": [
+        {
+          "id": "fe-friends-1",
+          "name": "f-0.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T04:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-friends-1",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-friends-2",
+          "name": "f-1.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T05:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-friends-2",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-friends-3",
+          "name": "f-2.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T06:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-friends-3",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-friends-4",
+          "name": "f-3.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T07:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-friends-4",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        },
+        {
+          "id": "fe-friends-5",
+          "name": "f-4.jpg",
+          "mimeType": "image/jpeg",
+          "createdTime": "2026-11-02T08:00:00.000Z",
+          "modifiedTime": "2026-11-20T00:00:00.000Z",
+          "md5Checksum": "md5-fe-friends-5",
+          "size": "20000",
+          "imageMediaMetadata": {
+            "width": 400,
+            "height": 500
+          }
+        }
+      ]
+    }
+  ]
+}

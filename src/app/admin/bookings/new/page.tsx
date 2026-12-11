@@ -2,8 +2,11 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { addons, clients, packageAddons, packages, paymentModes } from '@/db/schema';
+import { addons, clients, packageAddons, packageImages, packages, paymentModes } from '@/db/schema';
+import { packageImageUrl } from '@/lib/package-image';
 import { requireModule } from '@/lib/permissions';
+import { addonUnitPrice } from '@/lib/pricing';
+import { phDateStr } from '@/lib/timezone';
 import BookingForm from '../_components/BookingForm';
 import { createBooking } from '../actions';
 
@@ -22,10 +25,19 @@ export default async function NewBookingPage() {
         name: packages.name,
         price: packages.price,
         durationMin: packages.durationMin,
+        details: packages.details,
+        imageUpdatedAt: packageImages.updatedAt,
       })
       .from(packages)
+      .leftJoin(packageImages, eq(packageImages.packageId, packages.id))
       .where(eq(packages.active, true))
-      .orderBy(asc(packages.name)),
+      .orderBy(asc(packages.price), asc(packages.name))
+      .then((rows) =>
+        rows.map(({ imageUpdatedAt, ...p }) => ({
+          ...p,
+          imageUrl: imageUpdatedAt ? packageImageUrl(p.id, imageUpdatedAt) : null,
+        })),
+      ),
     db
       .select({ id: paymentModes.id, name: paymentModes.name })
       .from(paymentModes)
@@ -38,12 +50,24 @@ export default async function NewBookingPage() {
 
   for (const pkg of packageList) {
     const customAddons = await db
-      .select({ id: addons.id, name: addons.name, price: addons.price })
+      .select({
+        id: addons.id,
+        name: addons.name,
+        price: addons.price,
+        pricePercent: addons.pricePercent,
+      })
       .from(addons)
       .where(and(eq(addons.packageId, pkg.id), eq(addons.active, true)));
 
     const linkedGlobalAddons = await db
-      .select({ addon: { id: addons.id, name: addons.name, price: addons.price } })
+      .select({
+        addon: {
+          id: addons.id,
+          name: addons.name,
+          price: addons.price,
+          pricePercent: addons.pricePercent,
+        },
+      })
       .from(addons)
       .innerJoin(packageAddons, eq(packageAddons.addonId, addons.id))
       .where(
@@ -53,7 +77,12 @@ export default async function NewBookingPage() {
     // Combine and deduplicate by ID
     const combined = [...customAddons, ...linkedGlobalAddons.map((row) => row.addon)];
     const deduped = Array.from(new Map(combined.map((a) => [a.id, a])).values());
-    addonsMap[pkg.id] = deduped;
+    // A % add-on (rescheduling fee) is priced off this package.
+    addonsMap[pkg.id] = deduped.map((a) => ({
+      id: a.id,
+      name: a.name,
+      price: addonUnitPrice(a, parseFloat(pkg.price)),
+    }));
   }
 
   if (packageList.length === 0) {
@@ -96,6 +125,7 @@ export default async function NewBookingPage() {
         packages={packageList}
         addonsMap={addonsMap}
         paymentModes={modeList}
+        today={phDateStr()}
         action={handleCreate}
       />
     </div>

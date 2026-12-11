@@ -1,0 +1,1 @@
+ALTER TABLE "addons" ADD COLUMN "price_percent" numeric(5, 2);

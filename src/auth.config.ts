@@ -7,12 +7,16 @@ import type { NextAuthConfig } from 'next-auth';
  */
 export const authConfig = {
   pages: {
-    signIn: '/login',
+    // Signed-out visitors see the login screen at /admin itself (admin/layout.tsx).
+    signIn: '/admin',
   },
   providers: [],
   callbacks: {
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = Boolean(auth?.user);
+      // /admin itself renders the login when signed out; deeper admin pages
+      // redirect to it with ?callbackUrl=.
+      if (nextUrl.pathname === '/admin') return true;
       const isProtected = nextUrl.pathname.startsWith('/admin');
       if (isProtected) return isLoggedIn;
       return true;

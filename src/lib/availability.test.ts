@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookableStartTimes, computeFreeSlots } from './availability';
+import { bookableStartTimes, computeFreeSlots, startTimeOptions } from './availability';
 
 const date = new Date(2025, 0, 15); // Jan 15 2025 (local)
 const h = (hour: number, min = 0) => new Date(2025, 0, 15, hour, min, 0, 0);
@@ -145,5 +145,55 @@ describe('bookableStartTimes', () => {
   it('returns nothing for a zero-length package or no room', () => {
     expect(bookableStartTimes([{ start: at('09:00'), end: at('12:00') }], 0, open)).toEqual([]);
     expect(bookableStartTimes([{ start: at('09:00'), end: at('09:45') }], 60, open)).toEqual([]);
+  });
+});
+
+describe('startTimeOptions', () => {
+  // PH day 2026-12-09, open 10:00–19:00, booked 12:00–12:30 and 14:00–14:30.
+  const at = (hhmm: string) => new Date(`2026-12-09T${hhmm}:00+08:00`);
+  const open = at('10:00');
+  const close = at('19:00');
+  const bookings = [
+    { startsAt: at('12:00'), endsAt: at('12:30') },
+    { startsAt: at('14:00'), endsAt: at('14:30') },
+  ];
+  const free = computeFreeSlots(new Date('2026-12-09T00:00:00+08:00'), bookings, {
+    openHour: 10,
+    closeHour: 19,
+  });
+  const fmt = (os: ReturnType<typeof startTimeOptions>) =>
+    os.map(
+      (o) =>
+        `${o.startsAt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila' }).slice(0, 5)} ${o.status}`,
+    );
+
+  it('marks booked starts and starts that would run into a booking', () => {
+    const got = fmt(startTimeOptions(free, bookings, 60, open, close));
+    expect(got.slice(0, 10)).toEqual([
+      '10:00 open',
+      '10:30 open',
+      '11:00 open',
+      '11:30 unavailable',
+      '12:00 booked',
+      '12:30 open',
+      '13:00 open',
+      '13:30 unavailable',
+      '14:00 booked',
+      '14:30 open',
+    ]);
+    // Last start that still ends by closing.
+    expect(got.at(-1)).toBe('18:00 open');
+  });
+
+  it('agrees with bookableStartTimes on which starts are open', () => {
+    const openStarts = startTimeOptions(free, bookings, 30, open, close)
+      .filter((o) => o.status === 'open')
+      .map((o) => o.startsAt);
+    expect(openStarts).toEqual(bookableStartTimes(free, 30, open));
+  });
+
+  it('leaves out starts before the lead time', () => {
+    const got = fmt(startTimeOptions(free, bookings, 60, open, close, 30, at('11:50')));
+    expect(got.slice(0, 2)).toEqual(['12:00 booked', '12:30 open']);
   });
 });

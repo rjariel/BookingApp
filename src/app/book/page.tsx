@@ -1,8 +1,6 @@
-import { and, asc, eq, gt } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
-import { db } from '@/db';
-import { packageImages, packages } from '@/db/schema';
+import { loadBookablePackages } from '@/lib/bookable-packages';
 import { lastBookableDate } from '@/lib/online-booking';
 import { packageImageUrl } from '@/lib/package-image';
 import { getOnlineBookingSettings, getStudioProfile } from '@/lib/store-settings';
@@ -19,22 +17,7 @@ export default async function BookPage() {
   await connection();
   const [studio, settings] = await Promise.all([getStudioProfile(), getOnlineBookingSettings()]);
 
-  const rows = settings.enabled
-    ? await db
-        .select({
-          id: packages.id,
-          name: packages.name,
-          price: packages.price,
-          durationMin: packages.durationMin,
-          details: packages.details,
-          imageUpdatedAt: packageImages.updatedAt,
-        })
-        .from(packages)
-        .leftJoin(packageImages, eq(packageImages.packageId, packages.id))
-        // Packages with no studio time (print-only visits) aren't booked online.
-        .where(and(eq(packages.active, true), gt(packages.durationMin, 0)))
-        .orderBy(asc(packages.price), asc(packages.name))
-    : [];
+  const rows = settings.enabled ? await loadBookablePackages() : [];
   const offered = rows.map(({ imageUpdatedAt, ...p }) => ({
     ...p,
     imageUrl: imageUpdatedAt ? packageImageUrl(p.id, imageUpdatedAt) : null,
@@ -43,7 +26,7 @@ export default async function BookPage() {
   const today = phDateStr();
 
   return (
-    <main className="mx-auto w-full max-w-xl px-4 pt-10 pb-16">
+    <main className="mx-auto w-full max-w-2xl px-4 pt-10 pb-16">
       <header className="mb-8 flex flex-col gap-1">
         <div className="flex items-center gap-2.5">
           {studio.logoUrl && (
@@ -56,8 +39,8 @@ export default async function BookPage() {
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">Book a session</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Pick a package and a time, then upload your GCash receipt. We’ll confirm your booking once
-          we’ve checked the payment.
+          Pick a package and a time, then send your GCash payment screenshot to our Facebook page.
+          We’ll confirm your booking once we’ve checked the payment.
         </p>
       </header>
 

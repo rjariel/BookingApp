@@ -20,6 +20,12 @@ const addonSchema = z.object({
     .string()
     .regex(/^\d+(\.\d{1,2})?$/, 'Enter a valid price (e.g. 50.00)')
     .default('0'),
+  // Blank = fixed price. Set = this % of the booking's package price (e.g. 50).
+  pricePercent: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, 'Enter a percentage, e.g. 50')
+    .refine((v) => parseFloat(v) > 0 && parseFloat(v) <= 100, 'Percentage must be 1 to 100.')
+    .optional(),
 });
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -32,6 +38,7 @@ export async function createAddon(formData: FormData): Promise<ActionResult<{ id
   const parsed = addonSchema.safeParse({
     name: formData.get('name'),
     price: formData.get('price') || '0',
+    pricePercent: String(formData.get('pricePercent') ?? '').trim() || undefined,
   });
 
   if (!parsed.success) {
@@ -39,8 +46,12 @@ export async function createAddon(formData: FormData): Promise<ActionResult<{ id
   }
 
   const { name, price } = parsed.data;
+  const pricePercent = parsed.data.pricePercent ?? null;
 
-  const [addon] = await db.insert(addons).values({ name, price }).returning({ id: addons.id });
+  const [addon] = await db
+    .insert(addons)
+    .values({ name, price, pricePercent })
+    .returning({ id: addons.id });
 
   if (!addon) return { ok: false, error: 'Failed to create add-on.' };
 
@@ -49,7 +60,7 @@ export async function createAddon(formData: FormData): Promise<ActionResult<{ id
     action: 'create',
     entityType: 'addon',
     entityId: addon.id,
-    summary: { name, price },
+    summary: { name, price, pricePercent },
   });
 
   revalidatePath('/admin/addons');
@@ -64,6 +75,7 @@ export async function updateAddon(id: string, formData: FormData): Promise<Actio
   const parsed = addonSchema.safeParse({
     name: formData.get('name'),
     price: formData.get('price') || '0',
+    pricePercent: String(formData.get('pricePercent') ?? '').trim() || undefined,
   });
 
   if (!parsed.success) {
@@ -71,6 +83,7 @@ export async function updateAddon(id: string, formData: FormData): Promise<Actio
   }
 
   const { name, price } = parsed.data;
+  const pricePercent = parsed.data.pricePercent ?? null;
 
   const [existing] = await db
     .select({ id: addons.id })
@@ -80,14 +93,14 @@ export async function updateAddon(id: string, formData: FormData): Promise<Actio
 
   if (!existing) return { ok: false, error: 'Add-on not found.' };
 
-  await db.update(addons).set({ name, price }).where(eq(addons.id, id));
+  await db.update(addons).set({ name, price, pricePercent }).where(eq(addons.id, id));
 
   await logActivity({
     actorId,
     action: 'update',
     entityType: 'addon',
     entityId: id,
-    summary: { name, price },
+    summary: { name, price, pricePercent },
   });
 
   revalidatePath('/admin/addons');

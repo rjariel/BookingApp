@@ -1,8 +1,16 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
-import { compressImage } from '@/lib/compress-image';
-import { getStartTimes, type SubmittedBooking, submitOnlineBooking } from '../actions';
+import MonthCalendar from '@/components/MonthCalendar';
+import { STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
+import { detailLines, durationText, peso } from '@/lib/package-format';
+import {
+  getStartTimes,
+  type StartTimeChoice,
+  type SubmittedBooking,
+  submitOnlineBooking,
+} from '../actions';
 
 type PackageOption = {
   id: string;
@@ -20,32 +28,153 @@ type Props = {
   maxDate: string;
 };
 
-const peso = (n: number) =>
-  `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-
 const fmtTime = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila',
   hour: 'numeric',
   minute: '2-digit',
 });
 
-function durationText(min: number): string {
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m ? `${h} hr ${m} min` : `${h} hr${h > 1 ? 's' : ''}`;
-}
-
 const inputCls =
   'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/30 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
 const labelCls = 'mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200';
 const legendCls = 'mb-3 flex items-center gap-2 text-base font-semibold';
 
+/** House rule shown at the top of the form. Display only: nothing is checked. */
+function ChildrenRule() {
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
+      >
+        !
+      </span>
+      <p className="text-sm">
+        <span className="font-semibold">Booking with kids?</span> Children 12 years old and below
+        must be accompanied by a paying adult and must book at least the{' '}
+        <span className="font-semibold">Duo</span> package.
+      </p>
+    </div>
+  );
+}
+
+/** Receipt upload is off for now: clients send the GCash screenshot on Facebook. */
+function FacebookReceiptNote() {
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
+      >
+        !
+      </span>
+      <div className="flex flex-col items-start gap-2.5 text-sm">
+        <p>
+          <span className="font-semibold">Send your payment screenshot.</span> After paying by
+          GCash, message a screenshot of the payment to our Facebook page so we can confirm your
+          booking.
+        </p>
+        <a
+          href={STUDIO_FACEBOOK_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
+        >
+          Open our Facebook page
+          <span aria-hidden="true">↗</span>
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/** Explains greyed "Unavailable" times above the time grid, in English and Tagalog. */
+function UnavailableNote({ duration }: { duration: string }) {
+  return (
+    <div
+      role="note"
+      className="mb-3 flex gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-50 px-4 py-3 text-zinc-900 dark:border-yellow-300/70 dark:bg-yellow-300/10 dark:text-zinc-100"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-sm font-bold text-yellow-300 dark:bg-yellow-300 dark:text-black"
+      >
+        !
+      </span>
+      <div className="flex flex-col gap-1.5 text-sm">
+        <p>
+          <span className="font-semibold">“Unavailable”</span> times are free, but a {duration}{' '}
+          session would run into another booking.
+        </p>
+        <p lang="tl">
+          Bakante ang mga oras na <span className="font-semibold">“Unavailable”</span>, pero kung
+          doon magsisimula ang {duration} na session, aabot ito sa susunod na booking.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const fmtShortDateIntl = new Intl.DateTimeFormat('en-PH', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+/** "Fri, Dec 11" for a "YYYY-MM-DD" date. */
+function fmtShortDate(date: string): string {
+  return fmtShortDateIntl.format(new Date(`${date}T00:00:00Z`));
+}
+
+/** "YYYY-MM-DD" plus one day (UTC math, so the device's zone can't shift it). */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * After a tap, bring the next step into view if it's still below the fold,
+ * so phone users don't have to hunt for it. Pointer only (not keyboard), and
+ * no animation for people who prefer reduced motion.
+ */
+function revealIfBelow(el: HTMLElement | null) {
+  if (!el) return;
+  if (el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Let the selection paint first.
+  requestAnimationFrame(() =>
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }),
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className="size-3.5 shrink-0" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M8 4.75V8l2.25 1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function StepNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+      className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-semibold text-yellow-300 dark:bg-yellow-300 dark:text-black"
     >
       {n}
     </span>
@@ -55,15 +184,18 @@ function StepNumber({ n }: { n: number }) {
 export default function BookingRequestForm({ packages, minDate, maxDate }: Props) {
   const ids = useId();
   const [packageId, setPackageId] = useState(packages.length === 1 ? (packages[0]?.id ?? '') : '');
-  const [date, setDate] = useState('');
-  const [times, setTimes] = useState<string[] | null>(null);
+  // Start on today so times show as soon as a package is picked (one tap less).
+  const [date, setDate] = useState(minDate);
+  // Until the client picks a day themselves, skip ahead past days with no open times.
+  const dateTouched = useRef(false);
+  const step1Ref = useRef<HTMLFieldSetElement>(null);
+  const step2Ref = useRef<HTMLFieldSetElement>(null);
+  const step3Ref = useRef<HTMLFieldSetElement>(null);
+  const [times, setTimes] = useState<StartTimeChoice[] | null>(null);
   const [timesVersion, setTimesVersion] = useState(0); // bump to reload times
   const [timesError, setTimesError] = useState<string | null>(null);
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [startsAt, setStartsAt] = useState('');
-  const [receipt, setReceipt] = useState('');
-  const [receiptError, setReceiptError] = useState<string | null>(null);
-  const [readingReceipt, setReadingReceipt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<SubmittedBooking | null>(null);
   const [submitting, startSubmit] = useTransition();
@@ -83,8 +215,13 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     getStartTimes(date, packageId)
       .then((res) => {
         if (cancelled) return;
-        if (res.ok) setTimes(res.data);
-        else setTimesError(res.error);
+        if (!res.ok) return setTimesError(res.error);
+        const anyOpen = res.data.some((t) => t.status === 'open');
+        if (!anyOpen && !dateTouched.current && date < maxDate) {
+          setDate(nextDay(date)); // e.g. it's late in the day: try tomorrow
+          return;
+        }
+        setTimes(res.data);
       })
       .catch(() => {
         if (!cancelled) setTimesError('Couldn’t load times. Check your connection and try again.');
@@ -95,26 +232,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     return () => {
       cancelled = true;
     };
-  }, [packageId, date, timesVersion]);
-
-  async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    setReceipt('');
-    setReceiptError(null);
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setReceiptError('Upload an image (a screenshot of the GCash receipt works best).');
-      return;
-    }
-    setReadingReceipt(true);
-    try {
-      setReceipt(await compressImage(file));
-    } catch {
-      setReceiptError('We couldn’t read that image. Try a JPG or PNG screenshot.');
-    } finally {
-      setReadingReceipt(false);
-    }
-  }
+  }, [packageId, date, timesVersion, maxDate]);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -126,14 +244,11 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
     };
     if (!packageId) return showError('Pick a package.');
     if (!startsAt) return showError('Pick a date and time.');
-    if (!receipt) return showError('Upload your GCash receipt.');
 
     const fd = new FormData(form);
-    fd.delete('receiptFile'); // the original file stays on the phone; we send the shrunk copy
     fd.set('packageId', packageId);
     fd.set('date', date);
     fd.set('startsAt', startsAt);
-    fd.set('receipt', receipt);
 
     startSubmit(async () => {
       try {
@@ -162,8 +277,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Booking request sent
         </h2>
         <p className="mt-1 text-sm text-emerald-900/80 dark:text-emerald-200/80">
-          We’ve received your request and your GCash receipt. Your slot is held while we check the
-          payment, and we’ll contact you to confirm.
+          We’ve received your request. Your slot is held while we check the payment, and we’ll
+          contact you to confirm.
         </p>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-emerald-900/70 dark:text-emerald-200/70">Package</dt>
@@ -172,25 +287,37 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           <dd className="font-medium">
             {done.date}, {done.time}
           </dd>
-          <dt className="text-emerald-900/70 dark:text-emerald-200/70">Amount sent</dt>
-          <dd className="font-medium">{peso(done.amount)}</dd>
         </dl>
+        <div className="mt-4">
+          <FacebookReceiptNote />
+        </div>
       </div>
     );
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-8" noValidate>
+    // Bottom padding keeps the sticky summary bar from covering the Send button.
+    <form
+      onSubmit={onSubmit}
+      className={`flex flex-col gap-6 ${selected ? 'pb-24' : ''}`}
+      noValidate
+    >
+      <ChildrenRule />
+
       {/* 1. Package */}
-      <fieldset>
+      <fieldset ref={step1Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={1} /> Choose a package
         </legend>
-        <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           {packages.map((p) => (
+            // The whole card is the choice: the radio is visually hidden (still
+            // there for keyboards and screen readers). The "Choose" pill is
+            // just a visual cue and turns into "Selected" on the chosen card.
             <label
               key={p.id}
-              className="flex cursor-pointer gap-3 rounded-xl border border-zinc-200 p-4 transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-50 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:hover:border-zinc-600 dark:has-checked:border-zinc-200 dark:has-checked:bg-zinc-900"
+              onPointerUp={() => revealIfBelow(step2Ref.current)}
+              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-400 active:scale-[0.99] has-checked:border-black has-checked:ring-4 has-checked:ring-yellow-300 has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600 dark:has-checked:border-yellow-300 dark:has-checked:ring-yellow-300/60"
             >
               <input
                 type="radio"
@@ -198,38 +325,59 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
                 value={p.id}
                 checked={packageId === p.id}
                 onChange={() => setPackageId(p.id)}
-                className="mt-1 size-4 shrink-0 accent-zinc-900 dark:accent-zinc-100"
+                className="sr-only"
               />
-              {p.imageUrl && packageId !== p.id && (
-                // biome-ignore lint/performance/noImgElement: served by our own image route
-                <img
-                  src={p.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  className="size-16 shrink-0 rounded-lg object-cover sm:size-20"
-                />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{p.name}</span>
-                  <span className="whitespace-nowrap font-semibold">
+              <span className="relative block">
+                {p.imageUrl ? (
+                  // Resized by Next's image optimizer to the card's width.
+                  // Shown whole (contain) on black, so nothing is cropped.
+                  <Image
+                    src={p.imageUrl}
+                    alt={`Sample of the ${p.name} package`}
+                    width={800}
+                    height={534}
+                    sizes="(min-width: 640px) 336px, 50vw"
+                    className="aspect-[3/2] w-full bg-black object-contain"
+                  />
+                ) : (
+                  <span aria-hidden="true" className="block aspect-[3/2] w-full bg-black" />
+                )}
+                {/* Name and price over the photo, on an 80% black bar. */}
+                <span className="absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 bg-black/80 px-2.5 py-1.5 text-white sm:px-3.5 sm:py-2">
+                  <span className="min-w-0 text-xs font-semibold uppercase leading-tight sm:text-base sm:tracking-wide">
+                    {p.name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-xs font-semibold sm:text-base">
                     {peso(parseFloat(p.price))}
                   </span>
                 </span>
-                <span className="block text-sm text-zinc-500">{durationText(p.durationMin)}</span>
-                {p.details && (
-                  <span className="mt-1 block whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-400">
-                    {p.details}
+              </span>
+              <span className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3.5">
+                <span className="flex items-start gap-1 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
+                  <span className="mt-px">
+                    <ClockIcon />
                   </span>
-                )}
-                {p.imageUrl && packageId === p.id && (
-                  // biome-ignore lint/performance/noImgElement: served by our own image route
-                  <img
-                    src={p.imageUrl}
-                    alt={`Sample of the ${p.name} package`}
-                    className="mt-3 aspect-[4/3] w-full rounded-lg object-cover"
-                  />
-                )}
+                  <span className="line-clamp-2">
+                    {[durationText(p.durationMin), ...detailLines(p.details)].join(' · ')}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="mt-auto pt-2">
+                  <span className="flex items-center justify-center gap-1 rounded-lg border border-black bg-black py-1.5 text-sm font-semibold text-white transition-colors group-hover:bg-zinc-800 group-has-checked:bg-yellow-300 group-has-checked:text-black dark:border-white dark:bg-white dark:text-black dark:group-hover:bg-zinc-200 dark:group-has-checked:border-yellow-300 dark:group-has-checked:bg-yellow-300">
+                    <span className="group-has-checked:hidden">Choose</span>
+                    <span className="hidden items-center gap-1 group-has-checked:inline-flex">
+                      <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
+                        <path
+                          d="M3.5 8.5l3 3 6-7"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      Selected
+                    </span>
+                  </span>
+                </span>
               </span>
             </label>
           ))}
@@ -237,30 +385,30 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 2. Date & time */}
-      <fieldset>
+      <fieldset ref={step2Ref} className="scroll-mt-4">
         <legend className={legendCls}>
           <StepNumber n={2} /> Pick a date and time
         </legend>
-        <label htmlFor={`${ids}-date`} className={labelCls}>
-          Date
-        </label>
-        <input
-          id={`${ids}-date`}
-          type="date"
+        <p className={labelCls}>Date</p>
+        <MonthCalendar
+          value={date}
+          onChange={(d) => {
+            dateTouched.current = true;
+            setDate(d);
+          }}
           min={minDate}
           max={maxDate}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          disabled={!packageId}
-          className={`${inputCls} disabled:opacity-50`}
+          label="Date"
         />
-        {!packageId && <p className="mt-1.5 text-sm text-zinc-500">Choose a package first.</p>}
+        {!packageId && (
+          <p className="mt-3 text-sm text-zinc-500">Choose a package above to see open times.</p>
+        )}
 
         <div className="mt-4" aria-live="polite">
           {loadingTimes && <p className="text-sm text-zinc-500">Checking available times…</p>}
           {timesError && <p className="text-sm text-red-600 dark:text-red-400">{timesError}</p>}
-          {times && times.length === 0 && (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {times && !times.some((t) => t.status === 'open') && (
+            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
               No times left on this day for a {selected ? durationText(selected.durationMin) : ''}{' '}
               session. Please try another date.
             </p>
@@ -268,23 +416,45 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           {times && times.length > 0 && (
             <div role="radiogroup" aria-label="Start time">
               <p className={labelCls}>Start time</p>
+              {selected && times.some((t) => t.status === 'unavailable') && (
+                <UnavailableNote duration={durationText(selected.durationMin)} />
+              )}
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {times.map((t) => (
-                  <label
-                    key={t}
-                    className="cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-zinc-100 dark:has-checked:bg-zinc-100 dark:has-checked:text-zinc-900"
-                  >
-                    <input
-                      type="radio"
-                      name="timeChoice"
-                      value={t}
-                      checked={startsAt === t}
-                      onChange={() => setStartsAt(t)}
-                      className="sr-only"
-                    />
-                    {fmtTime.format(new Date(t))}
-                  </label>
-                ))}
+                {times.map((t) => {
+                  const open = t.status === 'open';
+                  const time = fmtTime.format(new Date(t.startsAt));
+                  return (
+                    <label
+                      onPointerUp={open ? () => revealIfBelow(step3Ref.current) : undefined}
+                      key={t.startsAt}
+                      className={
+                        open
+                          ? 'cursor-pointer rounded-lg border border-zinc-200 py-2 text-center text-sm font-medium transition-colors hover:border-zinc-400 has-checked:border-black has-checked:bg-yellow-300 has-checked:font-semibold has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/40 dark:border-zinc-800 dark:has-checked:border-yellow-300'
+                          : 'cursor-not-allowed rounded-lg border border-dashed border-zinc-200 bg-zinc-50 py-1 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-600'
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="timeChoice"
+                        value={t.startsAt}
+                        checked={startsAt === t.startsAt}
+                        onChange={() => setStartsAt(t.startsAt)}
+                        disabled={!open}
+                        className="sr-only"
+                      />
+                      {open ? (
+                        time
+                      ) : (
+                        <>
+                          <span className="block line-through">{time}</span>
+                          <span className="block text-[11px] leading-tight">
+                            {t.status === 'booked' ? 'Booked' : 'Unavailable'}
+                          </span>
+                        </>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -292,7 +462,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
       </fieldset>
 
       {/* 3. Details */}
-      <fieldset className="flex flex-col gap-4">
+      <fieldset ref={step3Ref} className="flex scroll-mt-4 flex-col gap-4">
         <legend className={legendCls}>
           <StepNumber n={3} /> Your details
         </legend>
@@ -359,10 +529,10 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         </div>
       </fieldset>
 
-      {/* 4. Payment */}
+      {/* 4. Payment — receipt upload is off for now; screenshots go to Facebook. */}
       <fieldset className="flex flex-col gap-4">
         <legend className={legendCls}>
-          <StepNumber n={4} /> Upload your GCash receipt
+          <StepNumber n={4} /> Send your GCash payment
         </legend>
         {selected && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -370,52 +540,7 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
             studio.
           </p>
         )}
-        <div>
-          <label htmlFor={`${ids}-amount`} className={labelCls}>
-            Amount you sent (₱)
-          </label>
-          <input
-            id={`${ids}-amount`}
-            name="amount"
-            type="number"
-            inputMode="decimal"
-            min="1"
-            step="0.01"
-            required
-            className={`${inputCls} sm:max-w-48`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${ids}-receipt`} className={labelCls}>
-            GCash receipt
-          </label>
-          <input
-            id={`${ids}-receipt`}
-            name="receiptFile"
-            type="file"
-            accept="image/*"
-            onChange={onReceiptChange}
-            aria-describedby={`${ids}-receipt-help`}
-            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90 dark:text-zinc-400 dark:file:bg-zinc-100 dark:file:text-zinc-900"
-          />
-          <p id={`${ids}-receipt-help`} className="mt-1.5 text-sm text-zinc-500">
-            A screenshot of the GCash confirmation screen.
-          </p>
-          <div aria-live="polite">
-            {readingReceipt && <p className="mt-2 text-sm text-zinc-500">Preparing image…</p>}
-            {receiptError && (
-              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{receiptError}</p>
-            )}
-          </div>
-          {receipt && (
-            // biome-ignore lint/performance/noImgElement: local preview of a data URL
-            <img
-              src={receipt}
-              alt="Your GCash receipt"
-              className="mt-3 max-h-72 rounded-lg border border-zinc-200 object-contain dark:border-zinc-800"
-            />
-          )}
-        </div>
+        <FacebookReceiptNote />
       </fieldset>
 
       <div className="flex flex-col gap-3">
@@ -431,8 +556,8 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
         )}
         <button
           type="submit"
-          disabled={submitting || readingReceipt}
-          className="rounded-lg bg-zinc-900 px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          disabled={submitting}
+          className="rounded-lg bg-black px-4 py-3 text-base font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-200"
         >
           {submitting ? 'Sending…' : 'Send booking request'}
         </button>
@@ -440,6 +565,50 @@ export default function BookingRequestForm({ packages, minDate, maxDate }: Props
           Your booking is confirmed once we’ve checked your payment.
         </p>
       </div>
+
+      {/* Sticky summary: what they picked, always in view once a package is chosen. */}
+      {selected && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-black/95 text-white backdrop-blur pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4">
+            <div className="min-w-0 flex-1" aria-live="polite">
+              <p className="flex items-baseline gap-2">
+                <span className="truncate text-sm font-semibold uppercase tracking-wide">
+                  {selected.name}
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-yellow-300">
+                  {peso(parseFloat(selected.price))}
+                </span>
+              </p>
+              <p className="flex items-center gap-1 truncate text-xs text-zinc-300">
+                <ClockIcon />
+                <span className="truncate">
+                  {durationText(selected.durationMin)}
+                  {' · '}
+                  {startsAt
+                    ? `${fmtShortDate(date)}, ${fmtTime.format(new Date(startsAt))}`
+                    : date
+                      ? `${fmtShortDate(date)} · pick a time`
+                      : 'pick a date and time'}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                step1Ref.current?.scrollIntoView({
+                  behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'auto'
+                    : 'smooth',
+                  block: 'start',
+                })
+              }
+              className="shrink-0 rounded-lg border border-zinc-600 px-3 py-1.5 text-xs font-medium text-white hover:border-yellow-300 hover:text-yellow-300"
+            >
+              Change
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

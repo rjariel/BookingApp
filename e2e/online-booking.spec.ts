@@ -31,13 +31,20 @@ test.describe('Online booking with mode of payment', () => {
 
     // Mode of payment is required.
     await page.getByRole('button', { name: 'Send booking request' }).click();
-    await expect(form.getByRole('alert')).toHaveText('Choose how you’ll pay.');
+    // The message shows at step 4 itself, and step 4 says it's required.
+    const step4 = form.locator('fieldset:has(input[name="paymentModeChoice"])');
+    await expect(step4.locator('legend')).toContainText('(required)');
+    await expect(step4.getByRole('alert')).toHaveText(
+      'Choose how you’ll pay to send your booking.',
+    );
+    await expect(page.getByText('Booking request sent')).toHaveCount(0);
 
     await page.locator('label:has(input[name="paymentModeChoice"])', { hasText: /^Cash$/ }).click();
     await expect(page.getByText('Pay at the studio.')).toBeVisible();
     await page.getByRole('button', { name: 'Send booking request' }).click();
 
-    const done = page.getByRole('status');
+    // Filter by text: in dev, Next's own "Rendering..." indicator is also a status.
+    const done = page.getByRole('status').filter({ hasText: 'Booking request sent' });
     await expect(done).toContainText('Booking request sent', { timeout: 15_000 });
     await expect(done).toContainText('Cash');
 

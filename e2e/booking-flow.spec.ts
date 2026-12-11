@@ -8,9 +8,9 @@
  * Client data is always created inline ("new client") so the test is
  * deterministic regardless of prior DB state.
  *
- * Note on double-booking: the btree_gist exclusion constraint fires only
- * when staff_id IS NOT NULL. Unassigned bookings can freely overlap by
- * design (staff is assigned after booking via the duty module).
+ * Note on double-booking: saving refuses any time that overlaps a live
+ * (pending or confirmed) booking, so tests tap the first open time in the
+ * form's grid instead of typing a fixed time.
  *
  * Run locally:
  *   TEST_ADMIN_EMAIL=admin@example.com TEST_ADMIN_PASSWORD=secret npx playwright test
@@ -51,6 +51,14 @@ async function pickDate(page: Page, iso: string) {
   await day.click();
 }
 
+/** Taps the first open start time in the form's grid; returns its "HH:MM". */
+async function pickOpenTime(page: Page): Promise<string> {
+  const open = page.locator('button[aria-pressed]').filter({ hasText: /\d:\d\d\s?[AP]M/ });
+  await expect(open.first()).toBeVisible({ timeout: 10_000 });
+  await open.first().click();
+  return page.locator('input[type="time"]').inputValue();
+}
+
 /** Taps the first payment method (one-tap buttons, not a select). */
 async function pickFirstPaymentMode(page: Page) {
   const modes = page.locator('label:has(input[name="paymentModeId"])');
@@ -86,7 +94,7 @@ test.describe('Booking flow', () => {
 
     // ── Step 4: set date (tomorrow) and time ───────────────────────
     await pickDate(page, dateOffset(1));
-    await page.locator('input[type="time"]').fill('10:00');
+    await pickOpenTime(page);
 
     // ── Step 5: select first add-on if the package has any ─────────
     // Skip the Walk-in box in the Client section; it is also a checkbox.
@@ -143,7 +151,7 @@ test.describe('Booking flow', () => {
     await page.getByLabel('Email *').fill('e2e-client@example.test');
     await pickFirstPackage(page);
     await pickDate(page, dateOffset(3));
-    await page.locator('input[type="time"]').fill('15:00');
+    await pickOpenTime(page);
     // A deposit and payment method are required to create a booking.
     await page.locator('input[name="amountPaid"]').fill('10');
     await pickFirstPaymentMode(page);
@@ -178,7 +186,7 @@ test.describe('Booking flow', () => {
     await page.getByLabel('Email *').fill('e2e-client@example.test');
     await pickFirstPackage(page);
     await pickDate(page, yesterday);
-    await page.locator('input[type="time"]').fill('18:30');
+    await pickOpenTime(page);
 
     // Late entry: "Date paid" follows the past session date and says so.
     const paidOn = page.locator('input[name="paidOn"]');
@@ -212,7 +220,7 @@ test.describe('Booking flow', () => {
     await page.getByRole('checkbox', { name: /Walk-in/ }).check();
     await pickFirstPackage(page);
     await pickDate(page, dateOffset(2));
-    await page.locator('input[type="time"]').fill('11:00');
+    await pickOpenTime(page);
     await page.locator('input[name="amountPaid"]').fill('10');
     await pickFirstPaymentMode(page);
     await page.getByRole('button', { name: 'Create booking' }).click();
@@ -226,6 +234,41 @@ test.describe('Booking flow', () => {
     await page.goto('/admin/bookings');
     const row = page.getByRole('link').filter({ hasText: clientName });
     await expect(row.getByText('Walk-in', { exact: true })).toBeVisible();
+  });
+
+  test('refuses a second booking over a booked (pending) time', async ({ page }) => {
+    // Fills the new-booking form for a fresh client on `day`; `time` null = first open time.
+    async function fillForm(day: string, time: string | null): Promise<string> {
+      await page.goto('/admin/bookings/new');
+      await expect(page.getByRole('heading', { name: 'New Booking' })).toBeVisible();
+      const createNewBtn = page.getByRole('button', { name: '+ Create new client instead' });
+      if (await createNewBtn.isVisible()) await createNewBtn.click();
+      await page.getByLabel('Name *').fill(uniqueClient());
+      await page.getByLabel('Email *').fill('e2e-client@example.test');
+      await pickFirstPackage(page);
+      await pickDate(page, day);
+      let picked = time;
+      if (picked === null) picked = await pickOpenTime(page);
+      else await page.locator('input[type="time"]').fill(picked);
+      await page.locator('input[name="amountPaid"]').fill('10');
+      await pickFirstPaymentMode(page);
+      return picked;
+    }
+
+    const day = dateOffset(4);
+    // First booking takes an open time and stays pending.
+    const time = await fillForm(day, null);
+    await page.getByRole('button', { name: 'Create booking' }).click();
+    await page.waitForURL(/\/admin\/bookings\/[0-9a-f-]{36}/, { timeout: 15_000 });
+
+    // Second booking at the same time: warned, then refused on save.
+    await fillForm(day, time);
+    await expect(page.getByText(/overlaps another booking that day/)).toBeVisible();
+    await page.getByRole('button', { name: 'Create booking' }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'That time overlaps another booking' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/admin\/bookings\/new/);
   });
 
   test('navigates from bookings list to new booking and back', async ({ page }) => {

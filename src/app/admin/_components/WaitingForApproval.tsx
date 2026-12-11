@@ -63,7 +63,7 @@ export default async function WaitingForApproval() {
           No upcoming bookings waiting for approval.
         </p>
       ) : (
-        <div className="divide-y divide-zinc-100 rounded-lg border border-amber-300 dark:divide-zinc-800 dark:border-amber-800">
+        <div className="divide-y divide-zinc-100 rounded-lg border border-red-400 dark:divide-zinc-800 dark:border-red-600">
           {rows.slice(0, LIMIT).map((r) => (
             <Link
               key={r.id}

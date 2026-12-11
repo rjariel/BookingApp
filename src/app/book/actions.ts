@@ -15,7 +15,11 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import type { StartTimeStatus } from '@/lib/availability';
-import { loadBookableStartTimes, loadStartTimeOptions } from '@/lib/online-availability';
+import {
+  loadBookableStartTimes,
+  loadStartTimeOptions,
+  lockBookingSlots,
+} from '@/lib/online-availability';
 import {
   BOOKING_REQUESTS_PER_HOUR,
   checkReceiptDataUrl,
@@ -195,7 +199,7 @@ export async function submitOnlineBooking(
     bookingId = await db.transaction(async (tx) => {
       // One online booking at a time, so two clients can't both take the
       // last free slot between the check and the insert.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('online_booking'))`);
+      await lockBookingSlots(tx);
 
       const open = await loadBookableStartTimes(tx, input.date, pkg.durationMin);
       if (!open.some((d) => d.getTime() === startsAt.getTime())) {

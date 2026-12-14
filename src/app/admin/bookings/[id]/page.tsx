@@ -187,7 +187,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const fmtMoney = (v: string) =>
     `₱${parseFloat(v).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
-  const balanceDue = parseFloat(booking.amountTotal) - parseFloat(booking.amountPaid);
+  const paidSoFar = parseFloat(booking.amountPaid);
+  const balanceDue = parseFloat(booking.amountTotal) - paidSoFar;
   const overpaid = overpaidAmount(parseFloat(booking.amountTotal), parseFloat(booking.amountPaid));
 
   // Split the combined total/paid into package (deposit) and add-ons buckets —
@@ -378,7 +379,15 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 </span>
                 {fmtMoney(booking.amountTotal)}
               </span>
-              {balanceDue > 0 && (
+              {paidSoFar >= 0.01 && balanceDue >= 0.01 && (
+                <span className="whitespace-nowrap rounded-full bg-emerald-600 px-3 py-1 text-sm font-bold text-white dark:bg-emerald-500">
+                  <span className="mr-1 text-[10px] font-medium tracking-wide text-emerald-100 uppercase">
+                    Paid
+                  </span>
+                  {fmtMoney(String(paidSoFar))}
+                </span>
+              )}
+              {balanceDue >= 0.01 && (
                 <span className="whitespace-nowrap rounded-full bg-orange-600 px-3 py-1 text-sm font-bold text-white dark:bg-orange-500">
                   <span className="mr-1 text-[10px] font-medium tracking-wide text-orange-100 uppercase">
                     Balance
@@ -466,15 +475,17 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               </span>
               <span
                 className={`font-semibold ${
-                  packageBalance > 0
+                  packageBalance >= 0.01
                     ? 'text-orange-600 dark:text-orange-400'
                     : packageBalance <= -0.01
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {packageBalance > 0
-                  ? fmtMoney(String(packageBalance))
+                {packageBalance >= 0.01
+                  ? packageAmountPaid >= 0.01
+                    ? `${fmtMoney(String(packageAmountPaid))} paid · ${fmtMoney(String(packageBalance))} due`
+                    : fmtMoney(String(packageBalance))
                   : packageBalance <= -0.01
                     ? `Overpaid ${fmtMoney(String(-packageBalance))} · ${fmtMoney(String(packageAmountPaid))} paid`
                     : 'Fully paid'}

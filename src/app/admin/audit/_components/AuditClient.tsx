@@ -193,6 +193,10 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
             selectedDate={selectedDate}
             onSelect={setSelectedDate}
             isAdmin={isAdmin}
+            onSaved={() => {
+              setReloadKey((k) => k + 1);
+              setMonths(null);
+            }}
           />
         ) : (
           <WeeklyView calendar={calendar} onOpenWeek={openWeek} showNet={isAdmin} />

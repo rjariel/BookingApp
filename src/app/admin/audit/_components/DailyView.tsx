@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
+import { EodOverride } from './EodOverride';
 import { AutoIcon, flagNote, fmt, fmtExpenses, issueFlag, TONE, toneFor } from './shared';
 
 export function DailyView({
@@ -13,12 +14,15 @@ export function DailyView({
   selectedDate,
   onSelect,
   isAdmin,
+  onSaved,
 }: {
   calendar: MonthlyAuditCalendar;
   selectedDate: string | null;
   onSelect: (date: string | null) => void;
   /** Expected drawer cash is admin-only; staff count the drawer blind. */
   isAdmin: boolean;
+  /** Refetch the month after an admin edits a day's EOD. */
+  onSaved: () => void;
 }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const selectedDay =
@@ -39,6 +43,7 @@ export function DailyView({
             today={calendar.today}
             isAdmin={isAdmin}
             onClose={() => onSelect(null)}
+            onSaved={onSaved}
           />
         ) : (
           <p className="rounded-lg border border-dashed border-zinc-200 px-5 py-4 text-sm text-zinc-500 dark:border-zinc-800">
@@ -192,11 +197,13 @@ function DayDetail({
   today,
   isAdmin,
   onClose,
+  onSaved,
 }: {
   day: AuditDay;
   today: string;
   isAdmin: boolean;
   onClose: () => void;
+  onSaved: () => void;
 }) {
   const status = auditDayStatus(d, today);
   const flagged = status === 'flagged';
@@ -375,6 +382,15 @@ function DayDetail({
             <p className="mt-2 text-xs text-zinc-500">
               GCash and other non-cash payments don’t go into the drawer.
             </p>
+          )}
+          {showDrawer && (
+            <EodOverride
+              key={d.date}
+              date={d.date}
+              reported={d.reported}
+              edit={d.eodEdit}
+              onSaved={onSaved}
+            />
           )}
         </section>
 

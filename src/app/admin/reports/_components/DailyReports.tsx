@@ -54,9 +54,11 @@ const SERIES_DARK = [
   '#eb6263',
 ];
 
+// Negative amounts read "−₱1,002.00", not "₱-1,002.00".
+const sign = (n: number) => (n < 0 ? '−' : '');
 const peso = (n: number) =>
-  `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const pesoShort = (n: number) => `₱${Math.round(n).toLocaleString('en-PH')}`;
+  `${sign(n)}₱${Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const pesoShort = (n: number) => `${sign(n)}₱${Math.abs(Math.round(n)).toLocaleString('en-PH')}`;
 
 /** "Mon, Dec 14" from "2026-12-14". */
 function dayLabel(date: string): string {

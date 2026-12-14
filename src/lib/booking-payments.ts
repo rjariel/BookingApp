@@ -218,7 +218,8 @@ export async function loadDailyNonCashByMode(
  * collected. `count` is the number of payments (corrections, the negative
  * rows, aren't counted); `amount` is the net collected, corrections included.
  * A payment with no method recorded counts as Cash, like the drawer check.
- * Methods that net to zero with no payments that day are left out.
+ * Methods that net to zero that day (payments fully reversed by corrections)
+ * are left out, like the Audit page's non-cash split.
  */
 export async function loadDailyPaymentsByMode(
   startDay: string,
@@ -249,7 +250,7 @@ export async function loadDailyPaymentsByMode(
       count: Number(r.count),
       amount: round2(parseFloat(r.amount)),
     }))
-    .filter((r) => r.count > 0 || Math.abs(r.amount) >= 0.005);
+    .filter((r) => Math.abs(r.amount) >= 0.005);
 }
 
 export interface DayBookingPayment {

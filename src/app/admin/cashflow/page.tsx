@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, ne, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { auth } from '@/auth';
@@ -765,7 +765,7 @@ async function StaffView({
 }) {
   // Their EOD reports, their manually logged income by day, and the income-source
   // picker — independent, so fetched in parallel.
-  const [reports, dailyRevenue, incomeSources] = await Promise.all([
+  const [reports, dailyRevenue, incomeSources, [lockedToday]] = await Promise.all([
     db
       .select({
         id: cashReports.id,
@@ -788,6 +788,12 @@ async function StaffView({
       .orderBy(desc(cashIncome.date))
       .limit(60),
     listIncomeSources(today),
+    // An admin confirmed today's EOD on the Audit page: staff can't resubmit it.
+    db
+      .select({ amountReported: cashReports.amountReported })
+      .from(cashReports)
+      .where(and(eq(cashReports.date, today), isNotNull(cashReports.editedBy)))
+      .limit(1),
   ]);
 
   const revenueByDate = new Map(dailyRevenue.map((r) => [r.date, parseFloat(r.cashIn)]));
@@ -832,11 +838,18 @@ async function StaffView({
               {todayReport.notes ? ` · "${todayReport.notes}"` : ''}
             </p>
           )}
-          <CashReportForm
-            defaultDate={today}
-            existingAmount={todayReport?.amountReported}
-            existingNotes={todayReport?.notes ?? undefined}
-          />
+          {lockedToday ? (
+            <p className="text-sm text-zinc-700 dark:text-zinc-300">
+              Confirmed by an admin: {fmt(lockedToday.amountReported)}. Ask an admin if it needs to
+              change.
+            </p>
+          ) : (
+            <CashReportForm
+              defaultDate={today}
+              existingAmount={todayReport?.amountReported}
+              existingNotes={todayReport?.notes ?? undefined}
+            />
+          )}
         </section>
       </div>
 

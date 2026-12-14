@@ -390,6 +390,14 @@ export const cashReports = pgTable('cash_reports', {
     .references(() => users.id, { onDelete: 'restrict' }),
   amountReported: numeric('amount_reported', { precision: 10, scale: 2 }).notNull(),
   notes: text('notes'),
+  // Admin correction after auditing with the staff (Audit → day → Edit EOD).
+  // `originalAmount` keeps what staff first reported (null when an admin filed
+  // the day's EOD because staff never did); it is never overwritten by later edits.
+  // Once `editedBy` is set, staff can no longer resubmit that day's report.
+  originalAmount: numeric('original_amount', { precision: 10, scale: 2 }),
+  editedBy: uuid('edited_by').references(() => users.id, { onDelete: 'set null' }),
+  editedAt: timestamp('edited_at', { withTimezone: true }),
+  editReason: text('edit_reason'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()

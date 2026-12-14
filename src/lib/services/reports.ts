@@ -373,8 +373,19 @@ export interface AuditDay {
   /** Cash the drawer should hold at the end of the day. */
   expectedCash: number | null;
   reported: number | null;
+  /** Set when an admin corrected (or filed) this day's EOD on the Audit page. */
+  eodEdit: AuditEodEdit | null;
   /** Reported EOD − expected drawer cash. */
   variance: number | null;
+}
+
+export interface AuditEodEdit {
+  /** What staff first reported; null when the admin filed the EOD themselves. */
+  originalAmount: number | null;
+  editedBy: string | null;
+  /** ISO timestamp. */
+  editedAt: string | null;
+  reason: string | null;
 }
 
 /** Physical cash counted in the studio at the start of a month. */
@@ -515,8 +526,16 @@ async function loadAuditDays(
       .leftJoin(paymentModes, eq(expenses.paymentModeId, paymentModes.id))
       .where(and(gte(expenses.spentOn, flowStart), lt(expenses.spentOn, endExclusive))),
     db
-      .select({ date: cashReports.date, amountReported: cashReports.amountReported })
+      .select({
+        date: cashReports.date,
+        amountReported: cashReports.amountReported,
+        originalAmount: cashReports.originalAmount,
+        editedAt: cashReports.editedAt,
+        editReason: cashReports.editReason,
+        editedByName: users.name,
+      })
       .from(cashReports)
+      .leftJoin(users, eq(cashReports.editedBy, users.id))
       .where(and(gte(cashReports.date, flowStart), lt(cashReports.date, endExclusive))),
     db
       .select({ date: cashWithdrawals.date, amount: cashWithdrawals.amount })
@@ -571,7 +590,18 @@ async function loadAuditDays(
     (dailyCashExpenses.get(date) ?? 0) +
     (dailyWithdrawals.get(date) ?? 0) +
     (dailyAdvancesOut.get(date) ?? 0);
-  for (const row of reportRows) add(dailyReported, row.date, parseFloat(row.amountReported));
+  const dailyEodEdit = new Map<string, AuditEodEdit>();
+  for (const row of reportRows) {
+    add(dailyReported, row.date, parseFloat(row.amountReported));
+    if (row.editedAt) {
+      dailyEodEdit.set(row.date, {
+        originalAmount: row.originalAmount === null ? null : parseFloat(row.originalAmount),
+        editedBy: row.editedByName,
+        editedAt: row.editedAt.toISOString(),
+        reason: row.editReason,
+      });
+    }
+  }
 
   const dates: string[] = [];
   for (let date = flowStart; date <= endInclusive; date = addDays(date, 1)) dates.push(date);
@@ -625,6 +655,7 @@ async function loadAuditDays(
       startCash,
       expectedCash: expected,
       reported,
+      eodEdit: dailyEodEdit.get(date) ?? null,
       variance: reported === null || expected === null ? null : round2(reported - expected),
     });
   });

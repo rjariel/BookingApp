@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lt } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { auth } from '@/auth';
@@ -40,6 +40,19 @@ export async function submitCashReport(formData: FormData): Promise<ActionResult
   if (!raw.success) return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
 
   const { date, amountReported, notes } = raw.data;
+
+  // An admin confirmed this day's count on the Audit page: only an admin can change it now.
+  const [locked] = await db
+    .select({ id: cashReports.id })
+    .from(cashReports)
+    .where(and(eq(cashReports.date, date), isNotNull(cashReports.editedBy)))
+    .limit(1);
+  if (locked) {
+    return {
+      ok: false,
+      error: "An admin has confirmed this day's EOD. Ask an admin to change it.",
+    };
+  }
 
   // Check if a report already exists for this staff + date
   const [existing] = await db

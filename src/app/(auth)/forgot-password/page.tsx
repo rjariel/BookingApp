@@ -1,8 +1,11 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { passwordResetEnabled } from '@/lib/email';
 import ForgotPasswordForm from './ForgotPasswordForm';
 
-export default function ForgotPasswordPage() {
+export default async function ForgotPasswordPage() {
+  // Decide per request: whether email reset is on depends on runtime env, not build time.
+  await connection();
   if (passwordResetEnabled()) return <ForgotPasswordForm />;
 
   // No email delivery configured (see passwordResetEnabled): an admin resets it instead.

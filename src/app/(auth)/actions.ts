@@ -88,7 +88,14 @@ export async function requestPasswordResetAction(
   const baseUrl = env.AUTH_URL ?? 'http://localhost:3000';
   const resetUrl = `${baseUrl}/reset-password?token=${token}`;
 
-  await sendPasswordResetEmail({ to: email, resetUrl });
+  try {
+    await sendPasswordResetEmail({ to: email, resetUrl });
+  } catch (err) {
+    console.error('[email] Password reset email failed:', err);
+    return {
+      error: "We couldn't send the email right now. Try again later, or ask the studio admin.",
+    };
+  }
 
   return { success: true };
 }

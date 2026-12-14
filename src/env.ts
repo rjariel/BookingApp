@@ -9,7 +9,10 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   AUTH_SECRET: z.string().min(1),
   AUTH_URL: z.string().url().optional(),
-  RESEND_API_KEY: z.string().optional(),
+  // Password-reset email via the studio Gmail (all optional: without them reset is off in prod).
+  GMAIL_USER: z.string().email().optional(),
+  GMAIL_APP_PASSWORD: z.string().optional(),
+  EMAIL_FROM_NAME: z.string().optional(),
   // Website gallery (all optional: without them the site uses its bundled photos).
   GOOGLE_DRIVE_GALLERY_FOLDER_ID: z.string().optional(),
   GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().optional(),

@@ -212,6 +212,46 @@ export async function loadDailyNonCashByMode(
   return byDay;
 }
 
+/**
+ * Booking payments per PH day in [startDay, endDayExclusive), tallied by
+ * payment method (cash and non-cash alike), on the day the money was
+ * collected. `count` is the number of payments (corrections, the negative
+ * rows, aren't counted); `amount` is the net collected, corrections included.
+ * A payment with no method recorded counts as Cash, like the drawer check.
+ * Methods that net to zero with no payments that day are left out.
+ */
+export async function loadDailyPaymentsByMode(
+  startDay: string,
+  endDayExclusive: string,
+): Promise<{ date: string; mode: string; count: number; amount: number }[]> {
+  const modeName = sql<string>`COALESCE(${paymentModes.name}, 'Cash')`;
+  const rows = await db
+    .select({
+      date: paidDay,
+      mode: modeName,
+      count: sql<string>`COUNT(*) FILTER (WHERE ${bookingPayments.amount} > 0)`,
+      amount: sql<string>`COALESCE(SUM(${bookingPayments.amount}), 0)`,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      and(
+        gte(bookingPayments.paidAt, phStart(startDay)),
+        lt(bookingPayments.paidAt, phStart(endDayExclusive)),
+      ),
+    )
+    .groupBy(paidDay, modeName);
+
+  return rows
+    .map((r) => ({
+      date: r.date,
+      mode: r.mode,
+      count: Number(r.count),
+      amount: round2(parseFloat(r.amount)),
+    }))
+    .filter((r) => r.count > 0 || Math.abs(r.amount) >= 0.005);
+}
+
 export interface DayBookingPayment {
   date: string;
   bookingId: string;

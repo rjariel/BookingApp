@@ -37,6 +37,7 @@ import {
   loadDailyBookingPayments,
   loadDailyNonCashByMode,
   loadDailyPayments,
+  loadDailyPaymentsByMode,
   loadDailySales,
   loadOverpayments,
   loadPrepaidSessions,
@@ -252,6 +253,102 @@ export async function getMonthlyTrend(year: number, month: number): Promise<Dail
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return trend;
+}
+
+export interface DailyIncome {
+  /** "YYYY-MM-DD", PH calendar. */
+  date: string;
+  /** Gross: sales counted that day (the Audit page's Total paid). */
+  gross: number;
+  /** Expenses dated that day (every Expenses-module entry, any method). */
+  expenses: number;
+  /** Net: gross − expenses (the Audit page's Net sales). */
+  net: number;
+}
+
+/**
+ * Gross and net income per day for the month, on the same basis as the Audit
+ * page: gross is booking sales on the sales day (an advance payment counts on
+ * the session day), expenses follow their spent-on date, net = gross −
+ * expenses. Withdrawals and staff advances move drawer cash but aren't
+ * expenses, so they're left out, as on the Audit page. Only days with sales
+ * or expenses are listed.
+ */
+export async function getDailyIncome(year: number, month: number): Promise<DailyIncome[]> {
+  await requireModule('cashflow');
+
+  const { start, end } = monthDayBounds(year, month);
+  const [sales, expenseRows] = await Promise.all([
+    loadDailySales(start, end),
+    db
+      .select({
+        date: expenses.spentOn,
+        total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)`,
+      })
+      .from(expenses)
+      .where(and(gte(expenses.spentOn, start), lt(expenses.spentOn, end)))
+      .groupBy(expenses.spentOn),
+  ]);
+
+  const days = new Map<string, { gross: number; expenses: number }>();
+  for (const [date, gross] of sales) days.set(date, { gross, expenses: 0 });
+  for (const row of expenseRows) {
+    const entry = days.get(row.date) ?? { gross: 0, expenses: 0 };
+    entry.expenses = round2(parseFloat(row.total));
+    days.set(row.date, entry);
+  }
+
+  return Array.from(days, ([date, d]) => ({
+    date,
+    gross: d.gross,
+    expenses: d.expenses,
+    net: round2(d.gross - d.expenses),
+  }))
+    .filter((d) => Math.abs(d.gross) >= 0.005 || Math.abs(d.expenses) >= 0.005)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface DailyModeTally {
+  /** "YYYY-MM-DD", PH calendar: the day the money was collected. */
+  date: string;
+  /** Per payment method: number of payments and net amount collected. */
+  modes: Record<string, { count: number; amount: number }>;
+  count: number;
+  amount: number;
+}
+
+/**
+ * Booking payments per day by mode of payment for the month, on the day the
+ * money was collected (like the Audit page's Cash / Non-cash received, not
+ * the sales day). `modes` lists every method used in the month, largest
+ * month total first.
+ */
+export async function getDailyPaymentModeTally(
+  year: number,
+  month: number,
+): Promise<{ modes: string[]; days: DailyModeTally[] }> {
+  await requireModule('cashflow');
+
+  const { start, end } = monthDayBounds(year, month);
+  const rows = await loadDailyPaymentsByMode(start, end);
+
+  const modeTotals = new Map<string, number>();
+  const days = new Map<string, DailyModeTally>();
+  for (const r of rows) {
+    modeTotals.set(r.mode, (modeTotals.get(r.mode) ?? 0) + r.amount);
+    const day = days.get(r.date) ?? { date: r.date, modes: {}, count: 0, amount: 0 };
+    day.modes[r.mode] = { count: r.count, amount: r.amount };
+    day.count += r.count;
+    day.amount = round2(day.amount + r.amount);
+    days.set(r.date, day);
+  }
+
+  return {
+    modes: Array.from(modeTotals)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([mode]) => mode),
+    days: Array.from(days.values()).sort((a, b) => a.date.localeCompare(b.date)),
+  };
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   type PackageTally,
   type ReportSummary,
 } from '@/lib/services/reports';
+import { DailyReports } from './DailyReports';
 
 export function ReportsClient() {
   const today = new Date();
@@ -111,6 +112,9 @@ export function ReportsClient() {
               secondary
             />
           </div>
+
+          {/* Daily income + mode of payment tally (table / calendar / graph) */}
+          <DailyReports year={year} month={month} />
 
           {/* Trend Chart */}
           {trend.length > 0 && (

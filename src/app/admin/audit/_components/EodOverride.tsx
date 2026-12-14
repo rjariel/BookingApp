@@ -78,7 +78,6 @@ export function EodOverride({
               step="0.01"
               min="0"
               required
-              autoFocus
               defaultValue={reported ?? ''}
               className={`w-40 ${INPUT}`}
             />

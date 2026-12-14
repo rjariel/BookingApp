@@ -14,10 +14,30 @@ test('signed out, /admin shows the staff login in place', async ({ page }) => {
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByLabel('Email or username')).toBeVisible();
-  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
   await expect(page).toHaveTitle('Staff sign-in · The Studio');
   expect(res?.headers()['x-robots-tag']).toContain('noindex');
+});
+
+test('Show / Hide toggles the password field', async ({ page }) => {
+  await page.goto('/admin');
+  const field = page.getByLabel('Password', { exact: true });
+  await field.fill('secret123');
+  await expect(field).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(field).toHaveAttribute('type', 'text');
+  await expect(field).toHaveValue('secret123');
+  await page.getByRole('button', { name: 'Hide password' }).click();
+  await expect(field).toHaveAttribute('type', 'password');
+});
+
+test('Forgot password? link opens /forgot-password', async ({ page }) => {
+  await page.goto('/admin');
+  await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: '← Back to sign in' })).toBeVisible();
 });
 
 test('deeper admin pages redirect to /admin with a callbackUrl', async ({ page }) => {
@@ -27,7 +47,7 @@ test('deeper admin pages redirect to /admin with a callbackUrl', async ({ page }
 
   test.skip(!email || !password, 'TEST_ADMIN_EMAIL / TEST_ADMIN_PASSWORD not set');
   await page.getByLabel('Email or username').fill(email as string);
-  await page.getByLabel('Password').fill(password as string);
+  await page.getByLabel('Password', { exact: true }).fill(password as string);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL(/\/admin\/bookings$/, { timeout: 15_000 });
 });
@@ -50,7 +70,7 @@ test('signing in and out stays on /admin', async ({ page }) => {
   test.skip(!email || !password, 'TEST_ADMIN_EMAIL / TEST_ADMIN_PASSWORD not set');
   await page.goto('/admin');
   await page.getByLabel('Email or username').fill(email as string);
-  await page.getByLabel('Password').fill(password as string);
+  await page.getByLabel('Password', { exact: true }).fill(password as string);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const signOut = page.getByRole('button', { name: 'Sign out' }).first();
   await expect(signOut).toBeVisible({ timeout: 15_000 });
@@ -64,7 +84,7 @@ test('signing in and out stays on /admin', async ({ page }) => {
 test('shows error on wrong credentials', async ({ page }) => {
   await page.goto('/admin');
   await page.getByLabel('Email or username').fill('nobody@example.com');
-  await page.getByLabel('Password').fill('wrongpassword');
+  await page.getByLabel('Password', { exact: true }).fill('wrongpassword');
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   // Use p[role="alert"] to avoid matching Next.js's route announcer div

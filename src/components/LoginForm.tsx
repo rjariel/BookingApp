@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useActionState } from 'react';
+import { Suspense, useActionState, useState } from 'react';
 import { type SignInState, signInAction } from '@/app/(auth)/actions';
 
-function LoginFormInner({ showForgotPassword }: { showForgotPassword: boolean }) {
+function LoginFormInner() {
   const [state, action, pending] = useActionState<SignInState, FormData>(signInAction, null);
+  const [showPassword, setShowPassword] = useState(false);
   const params = useSearchParams();
   const wasReset = params.get('reset') === '1';
   const callbackUrl = params.get('callbackUrl') ?? '';
@@ -45,45 +46,55 @@ function LoginFormInner({ showForgotPassword }: { showForgotPassword: boolean })
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="password" className="text-sm font-medium">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-white/10 dark:bg-white/5 dark:focus:ring-white/30"
-          />
-        </div>
-
-        <div className="flex flex-col gap-3">
-          <button
-            type="submit"
-            disabled={pending}
-            className="rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60 dark:bg-white dark:text-zinc-900"
-          >
-            {pending ? 'Signing in…' : 'Sign in'}
-          </button>
-          {showForgotPassword && (
+          <div className="flex items-baseline justify-between gap-3">
+            <label htmlFor="password" className="text-sm font-medium">
+              Password
+            </label>
             <Link
               href="/forgot-password"
-              className="text-center text-xs text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+              className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-800 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
             >
               Forgot password?
             </Link>
-          )}
+          </div>
+          <div className="relative">
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              required
+              className="w-full rounded-lg border border-zinc-300 bg-white py-2 pr-16 pl-3 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-white/10 dark:bg-white/5 dark:focus:ring-white/30"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-controls="password"
+              aria-pressed={showPassword}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute inset-y-1 right-1 rounded-md px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-white"
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </div>
         </div>
+
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60 dark:bg-white dark:text-zinc-900"
+        >
+          {pending ? 'Signing in…' : 'Sign in'}
+        </button>
       </form>
     </div>
   );
 }
 
-export default function LoginForm({ showForgotPassword }: { showForgotPassword: boolean }) {
+export default function LoginForm() {
   return (
     <Suspense>
-      <LoginFormInner showForgotPassword={showForgotPassword} />
+      <LoginFormInner />
     </Suspense>
   );
 }

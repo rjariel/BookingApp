@@ -29,7 +29,7 @@ setup('authenticate as admin', async ({ page }) => {
   await expect(page.getByLabel('Email or username')).toBeVisible();
 
   await page.getByLabel('Email or username').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   // Signed in, the same URL shows the dashboard.

@@ -1,5 +1,4 @@
 import LoginForm from '@/components/LoginForm';
-import { passwordResetEnabled } from '@/lib/email';
 import type { StudioProfile } from '@/lib/store-settings';
 
 /** The staff sign-in screen shown at /admin when signed out. */
@@ -22,7 +21,7 @@ export default function StaffLogin({ studio }: { studio: StudioProfile }) {
           <p className="text-sm text-zinc-500 dark:text-zinc-400">Admin &amp; staff portal</p>
         </header>
 
-        <LoginForm showForgotPassword={passwordResetEnabled()} />
+        <LoginForm />
 
         {/* Plain link: a full page load, so no app styles carry over to the website. */}
         <a

@@ -6,52 +6,96 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay } from '@/lib/services/reports';
 import { CashIncomeBlock, StaffEodBlock } from './DayCloseForms';
-import { BookingPaymentList, ExpenseList, isLive, LiveBadge } from './DayParts';
+import { BookingPaymentList, isLive, LiveBadge } from './DayParts';
+import { DayTransactions } from './DayTransactions';
 import { EodOverride } from './EodOverride';
 import {
+  FIN,
   flagNote,
   fmt,
   fmtExpenses,
   fmtSigned,
+  NON_CASH_LABEL,
   StatusPill,
   statusClasses,
   UI,
   varianceClasses,
 } from './shared';
 
+/** True when it's fine to leave: nothing typed, no form open any more, or the user agrees. */
+function canLeave(dirty: boolean, drawer: HTMLElement | null): boolean {
+  if (!dirty || !drawer?.querySelector('form')) return true;
+  return window.confirm('You have changes that aren’t saved. Discard them?');
+}
+
 /**
- * One day's audit in a modal: expected vs reported cash, the day's money,
- * how expected cash is worked out, the EOD, and the detail lists.
- * Every figure comes from the month's audit data (getMonthlyAuditCalendar);
- * nothing is recalculated here. Staff never see expected cash or the variance.
+ * One day's audit in a drawer that slides in from the right (full screen on
+ * phones): expected vs reported cash, the day's money, how expected cash is
+ * worked out, the EOD, and every transaction. Previous / Next move between the
+ * month's days without closing it. Every figure comes from the month's audit
+ * data (getMonthlyAuditCalendar); nothing is recalculated here. Staff never see
+ * expected cash, the variance or net sales.
  */
-export function DayLightbox({
+export function DayDrawer({
   day: d,
   today,
   isAdmin,
   onClose,
   onSaved,
+  onPrev,
+  onNext,
 }: {
   day: AuditDay;
   today: string;
   isAdmin: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Open the previous / next day of the month; null on the month's first / last day. */
+  onPrev: (() => void) | null;
+  onNext: (() => void) | null;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Set when the user types in one of the drawer's forms; cleared on save and on a new day.
+  const dirty = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (!dialog.open) dialog.showModal();
     const handleClose = () => onCloseRef.current();
+    // Esc: keep the drawer open if a form has unsaved input and the user says so.
+    const handleCancel = (e: Event) => {
+      if (!canLeave(dirty.current, dialog)) e.preventDefault();
+    };
     dialog.addEventListener('close', handleClose);
+    dialog.addEventListener('cancel', handleCancel);
     // No dialog.close() here: unmounting removes the dialog, and a close() in
     // cleanup fires a late 'close' event that would shut it again in dev.
-    return () => dialog.removeEventListener('close', handleClose);
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      dialog.removeEventListener('cancel', handleCancel);
+    };
   }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new day starts clean
+  useEffect(() => {
+    dirty.current = false;
+  }, [d.date]);
+
+  const confirmDiscard = () => canLeave(dirty.current, ref.current);
+
+  const close = () => {
+    if (confirmDiscard()) ref.current?.close();
+  };
+  const go = (to: (() => void) | null) => {
+    if (to && confirmDiscard()) to();
+  };
+  const saved = () => {
+    dirty.current = false;
+    onSaved();
+  };
 
   const status = auditDayStatus(d, today);
   const live = isLive(d, today);
@@ -64,32 +108,46 @@ export function DayLightbox({
       ref={ref}
       aria-labelledby={titleId}
       onClick={(e) => {
-        if (e.target === e.currentTarget) e.currentTarget.close();
+        if (e.target === e.currentTarget) close();
       }}
-      className={`m-auto w-[calc(100%-2rem)] max-w-3xl max-h-[90dvh] overflow-hidden rounded-xl p-0 text-left shadow-xl backdrop:bg-slate-900/50 max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none ${UI.page}`}
+      className={`audit-drawer my-0 mr-0 ml-auto h-dvh max-h-none w-full max-w-none overflow-hidden border-0 p-0 text-left shadow-2xl backdrop:bg-slate-900/30 sm:w-[460px] sm:border-l sm:border-slate-200 dark:sm:border-zinc-800 ${UI.page}`}
     >
-      <div className="flex max-h-[90dvh] flex-col max-sm:h-dvh max-sm:max-h-none">
+      <div className="flex h-dvh flex-col">
         {/* Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="min-w-0">
-            <h2 id={titleId} className={`text-lg font-semibold ${UI.heading}`}>
-              {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
-            </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              {live ? <LiveBadge /> : <StatusPill status={status} />}
-              {live && (
-                <span className={`text-xs ${UI.muted}`}>
-                  figures so far, final once the EOD is filed
-                </span>
-              )}
+        <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <NavButton label="Previous day" onClick={onPrev ? () => go(onPrev) : null}>
+                ‹
+              </NavButton>
+              <NavButton label="Next day" onClick={onNext ? () => go(onNext) : null}>
+                ›
+              </NavButton>
             </div>
+            <button type="button" onClick={close} className={UI.secondaryButton}>
+              Close
+            </button>
           </div>
-          <button type="button" onClick={() => ref.current?.close()} className={UI.secondaryButton}>
-            Close
-          </button>
+          <h2 id={titleId} className={`mt-2 text-lg font-semibold ${UI.heading}`}>
+            {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
+          </h2>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {live ? <LiveBadge /> : <StatusPill status={status} />}
+            {live && (
+              <span className={`text-xs ${UI.muted}`}>
+                figures so far, final once the EOD is filed
+              </span>
+            )}
+          </div>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        <div
+          key={d.date}
+          onInput={() => {
+            dirty.current = true;
+          }}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
+        >
           {past && <CashCheck day={d} status={status} isAdmin={isAdmin} />}
 
           <Card title="Money in and out">
@@ -108,15 +166,21 @@ export function DayLightbox({
                   detail="counts on the session day"
                 />
               )}
-              <Figure label="Cash received" value={fmt(d.cash)} detail="physical cash" />
               <Figure
-                label="Non-cash received"
+                label="Cash received"
+                value={fmt(d.cash)}
+                detail="physical cash, goes in the drawer"
+                tone={d.cash ? FIN.income : undefined}
+              />
+              <Figure
+                label={`${NON_CASH_LABEL} received`}
                 value={fmt(d.nonCash)}
                 detail={
                   d.nonCashByMode.length > 0
                     ? d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')
-                    : 'GCash and bank transfers'
+                    : 'not in the drawer'
                 }
+                tone={d.nonCash ? FIN.bank : undefined}
               />
               <Figure
                 label="Expenses"
@@ -124,6 +188,7 @@ export function DayLightbox({
                 detail={
                   d.expenses > 0 ? `${fmt(d.cashExpenses)} paid in cash from the drawer` : undefined
                 }
+                tone={d.expenses ? FIN.expense : undefined}
               />
               {isAdmin && (
                 <Figure
@@ -140,36 +205,25 @@ export function DayLightbox({
 
           {past && (
             <Card title="End-of-day count">
-              <EodSection day={d} isAdmin={isAdmin} onSaved={onSaved} />
+              <EodSection day={d} isAdmin={isAdmin} onSaved={saved} />
             </Card>
           )}
 
           {past && (
             <Card>
-              <CashIncomeBlock day={d} onSaved={onSaved} />
+              <CashIncomeBlock day={d} onSaved={saved} />
             </Card>
           )}
 
-          <Details title={`Bookings paid (${d.bookingPayments.length})`}>
-            <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
-          </Details>
+          <Card title="Transactions">
+            <DayTransactions day={d} />
+          </Card>
 
-          <Details title={`Expenses (${d.expenseItems.length})`}>
-            {d.expenseItems.length === 0 ? (
-              <p className={`text-sm ${UI.muted}`}>No expenses recorded.</p>
-            ) : (
-              <>
-                <ExpenseList
-                  title="Paid in cash"
-                  items={d.expenseItems.filter((e) => e.fromDrawer)}
-                />
-                <ExpenseList
-                  title="Paid another way"
-                  items={d.expenseItems.filter((e) => !e.fromDrawer)}
-                />
-              </>
-            )}
-          </Details>
+          {d.bookingPayments.length > 0 && (
+            <Details title={`Booking details (${d.bookingPayments.length})`}>
+              <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
+            </Details>
+          )}
 
           {d.overpayments.length > 0 && (
             <Card title="Overpaid bookings">
@@ -196,6 +250,29 @@ export function DayLightbox({
         </div>
       </div>
     </dialog>
+  );
+}
+
+function NavButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: (() => void) | null;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick ?? undefined}
+      disabled={!onClick}
+      className={`flex size-8 items-center justify-center rounded-md border border-slate-300 text-lg leading-none hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent dark:border-zinc-700 dark:hover:bg-zinc-800 ${UI.heading}`}
+    >
+      <span aria-hidden="true">{children}</span>
+    </button>
   );
 }
 
@@ -235,7 +312,7 @@ function CashCheck({
   const vc = v === null ? waiting : varianceClasses(v);
   return (
     <div className={`${UI.card} p-4`}>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2">
         <BigFigure
           label="Expected cash"
           value={d.expectedCash === null ? '—' : fmt(d.expectedCash)}
@@ -247,9 +324,7 @@ function CashCheck({
           hint="staff count"
           tone={reported === null ? waiting.text : undefined}
         />
-        <div
-          className={`col-span-2 rounded-lg px-3 py-2 sm:col-span-1 ${vc.soft} ${v === null ? '' : ''}`}
-        >
+        <div className={`col-span-2 rounded-lg px-3 py-2 ${vc.soft}`}>
           <p className={`text-xs font-medium uppercase tracking-wide ${UI.muted}`}>Variance</p>
           <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${vc.text}`}>
             {v === null ? '—' : fmtSigned(v)}
@@ -288,17 +363,39 @@ function Reconciliation({ day: d, isAdmin }: { day: AuditDay; isAdmin: boolean }
               label="Start of day"
               hint={d.date.endsWith('-01') ? 'opening count' : 'previous EOD'}
               value={d.startCash === null ? '—' : fmt(d.startCash)}
+              tone={FIN.balance}
             />
-            <Step label="+ Cash payments" hint="physical cash" value={fmt(d.cash)} />
+            <Step
+              label="+ Cash payments"
+              hint="physical cash"
+              value={fmt(d.cash)}
+              tone={d.cash ? FIN.income : undefined}
+            />
             {d.repayments > 0 && (
-              <Step label="+ Staff advance repayments" value={fmt(d.repayments)} />
+              <Step
+                label="+ Staff advance repayments"
+                value={fmt(d.repayments)}
+                tone={FIN.income}
+              />
             )}
           </>
         )}
-        <Step label="− Expenses paid in cash" value={fmtExpenses(d.cashExpenses)} />
-        <Step label="− Withdrawals" value={fmtExpenses(d.withdrawals)} />
+        <Step
+          label="− Expenses paid in cash"
+          value={fmtExpenses(d.cashExpenses)}
+          tone={d.cashExpenses ? FIN.expense : undefined}
+        />
+        <Step
+          label="− Withdrawals"
+          value={fmtExpenses(d.withdrawals)}
+          tone={d.withdrawals ? FIN.withdrawal : undefined}
+        />
         {d.advancesOut > 0 && (
-          <Step label="− Staff cash advances" value={fmtExpenses(d.advancesOut)} />
+          <Step
+            label="− Staff cash advances"
+            value={fmtExpenses(d.advancesOut)}
+            tone={FIN.salary}
+          />
         )}
         {isAdmin && (
           <Step
@@ -313,7 +410,7 @@ function Reconciliation({ day: d, isAdmin }: { day: AuditDay; isAdmin: boolean }
       >
         <p className="font-medium">Not in the drawer</p>
         <p>
-          GCash and bank transfers {fmt(d.nonCash)}
+          {NON_CASH_LABEL} <span className={d.nonCash ? FIN.bank : ''}>{fmt(d.nonCash)}</span>
           {otherExpenses >= 0.01 && <> · expenses paid another way {fmt(otherExpenses)}</>}
         </p>
       </div>
@@ -351,6 +448,7 @@ function EodSection({
           key={d.date}
           date={d.date}
           reported={d.reported}
+          expected={d.expectedCash}
           edit={d.eodEdit}
           onSaved={onSaved}
         />
@@ -414,11 +512,14 @@ function Figure({
   value,
   detail,
   strong,
+  tone,
 }: {
   label: string;
   value: string;
   detail?: string;
   strong?: boolean;
+  /** Colour class for the amount (FIN). */
+  tone?: string;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-2">
@@ -427,7 +528,7 @@ function Figure({
         {detail && <dd className={`mt-0.5 truncate text-xs ${UI.muted}`}>{detail}</dd>}
       </div>
       <dd
-        className={`shrink-0 tabular-nums ${strong ? 'text-base font-semibold' : 'font-medium'} ${UI.heading}`}
+        className={`shrink-0 tabular-nums ${strong ? 'text-base font-semibold' : 'font-medium'} ${tone ?? UI.heading}`}
       >
         {value}
       </dd>
@@ -440,11 +541,14 @@ function Step({
   value,
   hint,
   total,
+  tone,
 }: {
   label: string;
   value: string;
   hint?: string;
   total?: boolean;
+  /** Colour class for the amount (FIN). */
+  tone?: string;
 }) {
   return (
     <div
@@ -456,7 +560,9 @@ function Step({
         {label}
         {hint && <span className="ml-1.5 text-xs opacity-80">{hint}</span>}
       </dt>
-      <dd className={`tabular-nums ${total ? 'font-semibold' : 'font-medium'} ${UI.heading}`}>
+      <dd
+        className={`tabular-nums ${total ? 'font-semibold' : 'font-medium'} ${tone ?? UI.heading}`}
+      >
         {value}
       </dd>
     </div>

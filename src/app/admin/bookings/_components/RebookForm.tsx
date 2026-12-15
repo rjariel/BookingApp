@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { durationLabel } from '@/lib/booking-rules';
 import type { ActionResult } from '../actions';
 import OverpaymentConfirm from './OverpaymentConfirm';
@@ -133,19 +134,10 @@ export default function RebookForm({
               required
             />
           </label>
-          <label className="block">
-            <span className={labelCls}>Payment method *</span>
-            <select name="paymentModeId" className={inputCls} required>
-              <option value="" disabled>
-                — select —
-              </option>
-              {paymentModes.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <fieldset className="sm:col-span-2">
+            <legend className={labelCls}>Payment method *</legend>
+            <PaymentModeChips name="paymentModeId" modes={paymentModes} required />
+          </fieldset>
         </div>
         <OverpaymentConfirm total={parseFloat(packagePrice)} paid={parseFloat(amountPaid) || 0} />
       </section>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
 
@@ -24,9 +25,6 @@ type Props = {
 
 const inputCls =
   'w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
-
-const selectCls =
-  'w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
 
 type State = { ok: boolean; error?: string } | null;
 
@@ -133,22 +131,16 @@ export default function RecordPaymentForm({
           />
         </label>
 
-        <label className="block">
-          <span className="block text-xs font-medium text-zinc-500 mb-1">Payment method</span>
-          <select
+        <fieldset>
+          <legend className="block text-xs font-medium text-zinc-500 mb-1">Payment method</legend>
+          <PaymentModeChips
             name={modeFieldName}
-            defaultValue={paymentModeId ?? ''}
+            modes={paymentModes}
+            defaultValue={paymentModeId}
             required={(parseFloat(amount) || 0) > 0}
-            className={selectCls}
-          >
-            <option value="">— select —</option>
-            {paymentModes.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            size="sm"
+          />
+        </fieldset>
 
         <label className="block">
           <span className="block text-xs font-medium text-zinc-500 mb-1">

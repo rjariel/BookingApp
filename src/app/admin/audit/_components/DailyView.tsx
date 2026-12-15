@@ -3,13 +3,13 @@
 import { format, parseISO } from 'date-fns';
 import { type AuditDayStatus, auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
-import { DayLightbox } from './DayLightbox';
+import { DayDrawer } from './DayDrawer';
 import { isLive, LiveBadge } from './DayParts';
 import { fmt, fmtSigned, STATUS_META, statusClasses, UI } from './shared';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/** Monthly calendar: a status per day; clicking a day opens its audit in a lightbox. */
+/** Monthly calendar: a status per day; clicking a day opens its audit in a side drawer. */
 export function DailyView({
   calendar,
   selectedDate,
@@ -26,7 +26,10 @@ export function DailyView({
   onSaved: () => void;
 }) {
   const days = calendar.weeks.flat().filter((d) => d.inMonth);
-  const selectedDay = days.find((d) => d.date === selectedDate) ?? null;
+  const selectedIndex = days.findIndex((d) => d.date === selectedDate);
+  const selectedDay = days[selectedIndex] ?? null;
+  const prevDay = selectedIndex > 0 ? days[selectedIndex - 1] : undefined;
+  const nextDay = selectedIndex >= 0 ? days[selectedIndex + 1] : undefined;
 
   return (
     <>
@@ -69,13 +72,15 @@ export function DailyView({
       <Legend />
 
       {selectedDay && (
-        <DayLightbox
-          key={selectedDay.date}
+        // One drawer for the whole visit: Previous / Next swap the day inside it.
+        <DayDrawer
           day={selectedDay}
           today={calendar.today}
           isAdmin={isAdmin}
           onClose={() => onSelect(null)}
           onSaved={onSaved}
+          onPrev={prevDay ? () => onSelect(prevDay.date) : null}
+          onNext={nextDay ? () => onSelect(nextDay.date) : null}
         />
       )}
     </>

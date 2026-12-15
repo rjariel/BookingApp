@@ -77,6 +77,39 @@ describe('recordBucketChange', () => {
     expect(f.updates).toHaveLength(0);
   });
 
+  it('records a split payment as one row per method, the rest on the main method', async () => {
+    // ₱250 add-ons: ₱150 GCash (main) + ₱100 cash.
+    const f = fakeExecutor();
+    await recordBucketChange(f.ex, {
+      ...base,
+      bucket: 'addons',
+      oldAmount: 0,
+      newAmount: 250,
+      oldModeId: null,
+      newModeId: 'gcash',
+      splits: [{ modeId: 'cash', amount: 100 }],
+    });
+    expect(f.inserts.map((i) => [i.values.paymentModeId, i.values.amount])).toEqual([
+      ['gcash', '150.00'],
+      ['cash', '100.00'],
+    ]);
+    expect(f.inserts.every((i) => i.values.bucket === 'addons')).toBe(true);
+  });
+
+  it('ignores splits on a correction downward', async () => {
+    const f = fakeExecutor();
+    await recordBucketChange(f.ex, {
+      ...base,
+      oldAmount: 500,
+      newAmount: 400,
+      oldModeId: 'cash',
+      newModeId: 'cash',
+      splits: [{ modeId: 'gcash', amount: 50 }],
+    });
+    expect(f.inserts).toHaveLength(1);
+    expect(f.inserts[0]?.values.amount).toBe('-100.00');
+  });
+
   it('records only the difference when a balance is paid later', async () => {
     // ₱1,199 GCash deposit, then ₱500 cash at the door → total ₱1,699.
     const f = fakeExecutor();

@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
+import { SplitPaymentFields } from './SplitPaymentFields';
 
 type PaymentMode = { id: string; name: string };
 
@@ -43,6 +44,9 @@ export default function RecordPaymentForm({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(amountPaid);
+  const [modeId, setModeId] = useState<string | null>(paymentModeId);
+  // Bumped each time the form opens, so a reopened form starts without splits.
+  const [openCount, setOpenCount] = useState(0);
   const todayPh = phDateStr();
   const [paidOn, setPaidOn] = useState(() => defaultPaidOn(sessionDate, todayPh));
 
@@ -58,7 +62,9 @@ export default function RecordPaymentForm({
         type="button"
         onClick={() => {
           setAmount(amountPaid);
+          setModeId(paymentModeId);
           setPaidOn(defaultPaidOn(sessionDate, phDateStr()));
+          setOpenCount((n) => n + 1);
           setOpen(true);
         }}
         className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
@@ -136,11 +142,19 @@ export default function RecordPaymentForm({
           <PaymentModeChips
             name={modeFieldName}
             modes={paymentModes}
-            defaultValue={paymentModeId}
+            value={modeId}
+            onChange={setModeId}
             required={(parseFloat(amount) || 0) > 0}
             size="sm"
           />
         </fieldset>
+
+        <SplitPaymentFields
+          key={openCount}
+          collecting={Math.round(((parseFloat(amount) || 0) - parseFloat(amountPaid)) * 100) / 100}
+          mainModeId={modeId}
+          modes={paymentModes}
+        />
 
         <label className="block">
           <span className="block text-xs font-medium text-zinc-500 mb-1">

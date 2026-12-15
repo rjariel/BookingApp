@@ -1,8 +1,10 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
+import { SplitPaymentFields } from './SplitPaymentFields';
 
 type AddonOption = { id: string; name: string; price: string };
 type CurrentAddon = { addonId: string; name: string; qty: number; unitPrice: string };
@@ -17,6 +19,8 @@ type Props = {
   /** Cumulative add-ons amount paid so far. */
   addonsPaid: number;
   paymentMode: PaymentMode | null;
+  /** How the add-ons were paid, from the ledger, e.g. "Cash ₱100 · GCash ₱150" when split. */
+  paidByLabel?: string | null;
   paymentModes: PaymentMode[];
   /** The session's date ("YYYY-MM-DD", PH), used to default "Date paid". */
   sessionDate: string;
@@ -40,6 +44,7 @@ export default function AddonsPanel({
   allAddons,
   addonsPaid,
   paymentMode,
+  paidByLabel,
   paymentModes,
   sessionDate,
   canEditItems,
@@ -48,6 +53,9 @@ export default function AddonsPanel({
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<CurrentAddon[]>(currentAddons);
   const [amount, setAmount] = useState(String(addonsPaid));
+  const [modeId, setModeId] = useState<string | null>(paymentMode?.id ?? null);
+  // Bumped each time the form opens, so a reopened form starts without splits.
+  const [openCount, setOpenCount] = useState(0);
   const todayPh = phDateStr();
   const [paidOn, setPaidOn] = useState(() => defaultPaidOn(sessionDate, todayPh));
 
@@ -92,14 +100,16 @@ export default function AddonsPanel({
             value={balanceLabel(balance, addonsPaid)}
             tone={balanceTone(balance)}
           />
-          <Row label="Payment method" value={paymentMode?.name ?? '—'} />
+          <Row label="Payment method" value={paidByLabel || paymentMode?.name || '—'} />
         </div>
         <button
           type="button"
           onClick={() => {
             setLines(currentAddons);
             setAmount(String(addonsPaid));
+            setModeId(paymentMode?.id ?? null);
             setPaidOn(defaultPaidOn(sessionDate, phDateStr()));
+            setOpenCount((n) => n + 1);
             setOpen(true);
           }}
           className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
@@ -266,22 +276,24 @@ export default function AddonsPanel({
         )}
       </label>
 
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-zinc-500">Payment method</span>
-        <select
+      <fieldset>
+        <legend className="mb-1 block text-xs font-medium text-zinc-500">Payment method</legend>
+        <PaymentModeChips
           name="addonsPaymentModeId"
-          defaultValue={paymentMode?.id ?? ''}
+          modes={paymentModes}
+          value={modeId}
+          onChange={setModeId}
           required={amountNum > 0}
-          className={inputCls}
-        >
-          <option value="">— select —</option>
-          {paymentModes.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          size="sm"
+        />
+      </fieldset>
+
+      <SplitPaymentFields
+        key={openCount}
+        collecting={delta}
+        mainModeId={modeId}
+        modes={paymentModes}
+      />
 
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-zinc-500">

@@ -129,9 +129,9 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
         {/* The calendar has its own legend; the full explanation stays on Weekly and Monthly. */}
         <p className={`mb-4 text-xs text-zinc-500 ${view === 'daily' ? 'hidden' : ''}`}>
           <AutoIcon className="mr-0.5" /> Total is every booking payment that day, auto-computed
-          (cash, GCash and other methods); Cash is the part paid in cash; Non-cash is the rest
-          (GCash, bank transfers). Expenses includes every Expenses-module entry (Shopee, salary,
-          utilities, etc.). Manual EOD is the cash amount staff report at closing.
+          (cash, GCash and other methods); Cash is the part paid in cash; GCash / Bank Transfer is
+          the rest (GCash, BDO, BPI and other banks). Expenses includes every Expenses-module entry
+          (Shopee, salary, utilities, etc.). Manual EOD is the cash amount staff report at closing.
           {isAdmin && ' Net sales = Total − Expenses.'} A day is{' '}
           <span className="text-red-500">flagged</span> when its Manual EOD doesn't match the cash
           the records say should be in the drawer, and{' '}

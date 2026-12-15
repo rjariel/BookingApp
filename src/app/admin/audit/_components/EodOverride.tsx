@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { useState, useTransition } from 'react';
 import type { AuditEodEdit } from '@/lib/services/reports';
 import { overrideDayEod } from '../actions';
-import { fmt, UI } from './shared';
+import { fmt, fmtSigned, UI, varianceClasses } from './shared';
 
 const INPUT =
   'rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400';
@@ -16,17 +16,26 @@ const INPUT =
 export function EodOverride({
   date,
   reported,
+  expected,
   edit,
   onSaved,
 }: {
   date: string;
   reported: number | null;
+  /** Cash the records say the drawer should hold; shown with a live variance as the admin types. */
+  expected: number | null;
   edit: AuditEodEdit | null;
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [amount, setAmount] = useState(reported === null ? '' : String(reported));
+  const typed = amount.trim() === '' ? null : Number(amount);
+  const liveVariance =
+    expected !== null && typed !== null && Number.isFinite(typed)
+      ? Math.round((typed - expected) * 100) / 100
+      : null;
 
   const submit = (formData: FormData) => {
     setError(null);
@@ -82,9 +91,23 @@ export function EodOverride({
               min="0"
               required
               defaultValue={reported ?? ''}
+              onChange={(e) => setAmount(e.target.value)}
               className={`w-40 ${INPUT}`}
             />
           </label>
+          {expected !== null && (
+            <p className="text-xs text-zinc-500" aria-live="polite">
+              Expected {fmt(expected)}
+              {liveVariance !== null && (
+                <>
+                  {' · '}
+                  <span className={`font-medium ${varianceClasses(liveVariance).text}`}>
+                    Variance {fmtSigned(liveVariance)}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
           <label className="flex flex-col gap-1 text-xs text-zinc-500">
             Reason (required)
             <input
@@ -113,6 +136,7 @@ export function EodOverride({
               onClick={() => {
                 setEditing(false);
                 setError(null);
+                setAmount(reported === null ? '' : String(reported));
               }}
               className="rounded-md px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >

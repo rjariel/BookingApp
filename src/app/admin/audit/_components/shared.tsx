@@ -7,11 +7,27 @@ export const fmtExpenses = (v: number) => (v > 0 ? `−${fmt(v)}` : fmt(0));
 
 // One colour per kind of figure, used on the calendar cards and the day
 // breakdown so each line reads at a glance.
+// Financial category colours (design brief), with lighter dark-mode matches.
+// Category (income, expense, salary…) and payment method (cash, GCash/bank) are
+// separate: a salary paid by bank transfer is still amber, it just doesn't
+// touch the drawer.
+export const FIN = {
+  income: 'text-[#16865D] dark:text-emerald-400',
+  expense: 'text-[#D94848] dark:text-red-400',
+  withdrawal: 'text-[#C2413B] dark:text-red-500',
+  salary: 'text-[#B45309] dark:text-amber-400',
+  bank: 'text-[#2563A6] dark:text-sky-400',
+  balance: 'text-[#475569] dark:text-slate-300',
+} as const;
+
+/** Label for money paid by any method other than cash (GCash, BDO, BPI, …). */
+export const NON_CASH_LABEL = 'GCash / Bank Transfer';
+
 export const TONE = {
   total: 'text-amber-600 dark:text-amber-400',
-  cash: 'text-emerald-600 dark:text-emerald-400',
-  nonCash: 'text-indigo-600 dark:text-indigo-400',
-  expenses: 'text-rose-600 dark:text-rose-400',
+  cash: FIN.income,
+  nonCash: FIN.bank,
+  expenses: FIN.expense,
   expected: 'text-sky-600 dark:text-sky-400',
   eod: 'text-violet-600 dark:text-violet-400',
 } as const;

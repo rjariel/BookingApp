@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { useState, useTransition } from 'react';
 import type { AuditEodEdit } from '@/lib/services/reports';
 import { overrideDayEod } from '../actions';
-import { fmt } from './shared';
+import { fmt, UI } from './shared';
 
 const INPUT =
   'rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400';
@@ -62,13 +62,16 @@ export function EodOverride({
         <button
           type="button"
           onClick={() => setEditing(true)}
-          className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          className={reported === null ? UI.primaryButton : UI.secondaryButton}
         >
           {reported === null ? 'Enter EOD' : 'Edit EOD'}
         </button>
       ) : (
         <form action={submit} className="flex flex-col gap-2">
           <input type="hidden" name="date" value={date} />
+          <p className={`text-sm font-medium ${UI.heading}`}>
+            EOD for {format(parseISO(date), 'EEE, MMM d, yyyy')}
+          </p>
           <label className="flex flex-col gap-1 text-xs text-zinc-500">
             Confirmed EOD cash (₱)
             <input

@@ -5,12 +5,14 @@ import { submitCashReport } from '../actions';
 
 interface Props {
   defaultDate: string;
+  /** Called after a successful save, e.g. to refetch the Audit month. */
+  onSaved?: () => void;
 }
 
 const initialState = { ok: false as boolean | undefined, error: undefined as string | undefined };
 
 /** First save of a day's EOD count. Once saved, changes go through EditEntryDialog. */
-export default function CashReportForm({ defaultDate }: Props) {
+export default function CashReportForm({ defaultDate, onSaved }: Props) {
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) => {
       const result = await submitCashReport(formData);
@@ -20,9 +22,14 @@ export default function CashReportForm({ defaultDate }: Props) {
   );
 
   const formRef = useRef<HTMLFormElement>(null);
+  // A ref, so a new callback from a re-render never re-fires the effect for an old save.
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
   useEffect(() => {
-    if (state.ok) formRef.current?.reset();
-  }, [state.ok]);
+    if (!state.ok) return;
+    formRef.current?.reset();
+    onSavedRef.current?.();
+  }, [state]);
 
   return (
     <form ref={formRef} action={formAction} className="space-y-4">

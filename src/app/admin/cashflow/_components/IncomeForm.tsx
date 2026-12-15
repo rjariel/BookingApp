@@ -11,10 +11,16 @@ const initialState = { ok: false as boolean | undefined, error: undefined as str
 export default function IncomeForm({
   defaultDate,
   initialSources,
+  lockDate = false,
+  onSaved,
 }: {
   defaultDate: string;
   /** The default date's bookings, so the list shows without a round trip. */
   initialSources: IncomeSourceOption[];
+  /** Record for `defaultDate` only (the Audit day panel), with no date picker. */
+  lockDate?: boolean;
+  /** Called after a successful save, e.g. to refetch the Audit month. */
+  onSaved?: () => void;
 }) {
   const [sources, setSources] = useState(initialSources);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -39,8 +45,12 @@ export default function IncomeForm({
   );
 
   const formRef = useRef<HTMLFormElement>(null);
+  // A ref, so a new callback from a re-render never re-fires the effect for an old save.
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
   useEffect(() => {
     if (!state.ok) return;
+    onSavedRef.current?.();
     formRef.current?.reset();
     setSelected(new Set());
     setOther('');
@@ -67,24 +77,28 @@ export default function IncomeForm({
 
   return (
     <form ref={formRef} action={formAction} className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label
-            htmlFor="income-date"
-            className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
-          >
-            Date
-          </label>
-          <input
-            id="income-date"
-            name="date"
-            type="date"
-            defaultValue={defaultDate}
-            onChange={(e) => onDateChange(e.target.value)}
-            required
-            className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
-          />
-        </div>
+      <div className={lockDate ? '' : 'grid grid-cols-2 gap-3'}>
+        {lockDate ? (
+          <input type="hidden" name="date" value={defaultDate} />
+        ) : (
+          <div>
+            <label
+              htmlFor="income-date"
+              className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+            >
+              Date
+            </label>
+            <input
+              id="income-date"
+              name="date"
+              type="date"
+              defaultValue={defaultDate}
+              onChange={(e) => onDateChange(e.target.value)}
+              required
+              className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
+            />
+          </div>
+        )}
         <div>
           <label
             htmlFor="income-amount"

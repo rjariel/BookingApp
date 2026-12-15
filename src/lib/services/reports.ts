@@ -11,6 +11,7 @@ import {
   bookingPayments,
   bookings,
   cashAdvances,
+  cashIncome,
   cashReports,
   cashWithdrawals,
   employeeProfiles,
@@ -470,6 +471,8 @@ export interface AuditDay {
   /** Cash the drawer should hold at the end of the day. */
   expectedCash: number | null;
   reported: number | null;
+  /** Cash income staff logged on Cash Flow for this day (a manual tally, separate from `cash`). */
+  cashIncomeRecorded: number;
   /** Set when an admin corrected (or filed) this day's EOD on the Audit page. */
   eodEdit: AuditEodEdit | null;
   /** Reported EOD − expected drawer cash. */
@@ -603,6 +606,7 @@ async function loadAuditDays(
     withdrawalRows,
     advanceRows,
     openings,
+    incomeRows,
   ] = await Promise.all([
     loadDailySales(start, endExclusive),
     loadDailyPayments(flowStart, endExclusive),
@@ -643,6 +647,10 @@ async function loadAuditDays(
       .from(cashAdvances)
       .where(and(gte(cashAdvances.date, flowStart), lt(cashAdvances.date, endExclusive))),
     loadOpeningCash(`${flowStart.slice(0, 7)}-01`, `${endInclusive.slice(0, 7)}-01`),
+    db
+      .select({ date: cashIncome.date, amount: cashIncome.amount })
+      .from(cashIncome)
+      .where(and(gte(cashIncome.date, start), lt(cashIncome.date, endExclusive))),
   ]);
 
   const add = (map: Map<string, number>, date: string, amount: number) =>
@@ -655,6 +663,7 @@ async function loadAuditDays(
   const dailyAdvancesOut = new Map<string, number>();
   const dailyRepayments = new Map<string, number>();
   const dailyReported = new Map<string, number>();
+  const dailyCashIncome = new Map<string, number>();
   const dailyOverpayments = new Map<string, AuditOverpayment[]>();
 
   for (const o of overpayments) {
@@ -678,6 +687,7 @@ async function loadAuditDays(
     });
     dailyExpenseItems.set(row.date, items);
   }
+  for (const row of incomeRows) add(dailyCashIncome, row.date, parseFloat(row.amount));
   for (const row of withdrawalRows) add(dailyWithdrawals, row.date, parseFloat(row.amount));
   for (const row of advanceRows) {
     if (row.type === 'repayment') add(dailyRepayments, row.date, parseFloat(row.amount));
@@ -752,6 +762,7 @@ async function loadAuditDays(
       startCash,
       expectedCash: expected,
       reported,
+      cashIncomeRecorded: round2(dailyCashIncome.get(date) ?? 0),
       eodEdit: dailyEodEdit.get(date) ?? null,
       variance: reported === null || expected === null ? null : round2(reported - expected),
     });

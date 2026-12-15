@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useState } from 'react';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import type { ActionResult } from '../actions';
 
 type ExpenseType = { id: string; name: string; isInventoryPurchase: boolean };
@@ -90,19 +91,12 @@ export default function ExpenseForm({
         />
       </label>
 
-      <label className="block">
-        <span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+      <fieldset>
+        <legend className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
           Payment method
-        </span>
-        <select name="paymentModeId" className={selectCls}>
-          <option value="">— unspecified —</option>
-          {paymentModes.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
+        </legend>
+        <PaymentModeChips name="paymentModeId" modes={paymentModes} noneLabel="Not specified" />
+      </fieldset>
 
       <label className="block">
         <span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">

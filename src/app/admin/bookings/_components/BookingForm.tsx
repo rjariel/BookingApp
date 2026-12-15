@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import MonthCalendar from '@/components/MonthCalendar';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { durationLabel, usesStudioTime } from '@/lib/booking-rules';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
@@ -539,17 +540,7 @@ export default function BookingForm({
           <h2 className={headingCls}>Payment</h2>
           <fieldset>
             <legend className={labelCls}>Payment method *</legend>
-            <div className="flex flex-wrap gap-2">
-              {paymentModes.map((m) => (
-                <label
-                  key={m.id}
-                  className="cursor-pointer rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-400 has-checked:border-black has-checked:bg-yellow-300 has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 dark:border-zinc-700 dark:text-zinc-200 dark:has-checked:border-yellow-300"
-                >
-                  <input type="radio" name="paymentModeId" value={m.id} className="sr-only" />
-                  {m.name}
-                </label>
-              ))}
-            </div>
+            <PaymentModeChips name="paymentModeId" modes={paymentModes} />
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">

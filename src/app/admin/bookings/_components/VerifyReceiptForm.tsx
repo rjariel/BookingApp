@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { phDateStr } from '@/lib/timezone';
 
 type PaymentMode = { id: string; name: string };
@@ -47,24 +48,16 @@ export default function VerifyReceiptForm({ claimedAmount, sentOn, paymentModes,
             className={`${fieldCls} mt-1`}
           />
         </label>
-        <label className="text-xs text-zinc-500">
-          Method
-          <select
+        <fieldset className="col-span-full text-xs text-zinc-500">
+          <legend className="mb-1">Method</legend>
+          <PaymentModeChips
             name="paymentModeId"
+            modes={paymentModes}
+            defaultValue={gcash?.id}
             required
-            defaultValue={gcash?.id ?? ''}
-            className={`${fieldCls} mt-1`}
-          >
-            <option value="" disabled>
-              Select…
-            </option>
-            {paymentModes.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            size="sm"
+          />
+        </fieldset>
         <label className="text-xs text-zinc-500">
           Date paid
           <input

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import MonthCalendar from '@/components/MonthCalendar';
+import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { paysAtStudio, STUDIO_FACEBOOK_URL } from '@/lib/online-booking';
 import { detailLines, durationText, peso } from '@/lib/package-format';
 import {
@@ -582,28 +583,16 @@ export default function BookingRequestForm({ packages, paymentModes, minDate, ma
           <StepNumber n={4} /> How will you pay?{' '}
           <span className="text-sm font-normal text-zinc-500">(required)</span>
         </legend>
-        <div className="flex flex-wrap gap-2">
-          {paymentModes.map((m) => (
-            <label
-              key={m.id}
-              className="cursor-pointer rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-900 transition hover:border-zinc-500 has-checked:border-black has-checked:bg-yellow-300 has-checked:text-black has-focus-visible:ring-2 has-focus-visible:ring-zinc-500/50 motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:has-checked:border-yellow-300 dark:has-checked:bg-yellow-300 dark:has-checked:text-black"
-            >
-              <input
-                type="radio"
-                name="paymentModeChoice"
-                value={m.id}
-                checked={paymentModeId === m.id}
-                onChange={() => {
-                  setPaymentModeId(m.id);
-                  setPaymentMissing(false);
-                }}
-                required
-                className="sr-only"
-              />
-              {m.name}
-            </label>
-          ))}
-        </div>
+        <PaymentModeChips
+          name="paymentModeChoice"
+          modes={paymentModes}
+          required
+          value={paymentModeId}
+          onChange={(id) => {
+            setPaymentModeId(id);
+            setPaymentMissing(false);
+          }}
+        />
         {paymentMissing && (
           <p
             id="payment-mode-error"

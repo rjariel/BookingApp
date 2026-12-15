@@ -12,9 +12,9 @@ concurrency:
 # Placeholder values so the build boots without real secrets.
 # Validation is skipped; the health check tolerates a DB-down response.
 env:
-  SKIP_ENV_VALIDATION: '1'
-  DATABASE_URL: 'postgresql://user:pass@localhost:5432/bookingapp'
-  AUTH_SECRET: 'ci-placeholder-secret'
+  SKIP_ENV_VALIDATION: "1"
+  DATABASE_URL: "postgresql://user:pass@localhost:5432/bookingapp"
+  AUTH_SECRET: "ci-placeholder-secret"
 
 jobs:
   verify:

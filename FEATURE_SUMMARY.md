@@ -9,6 +9,7 @@
 ## Overview
 
 Redesigned the add-ons system to be **package-specific** instead of globally available. Each package now controls:
+
 - Which global add-ons are available for booking
 - Custom add-ons exclusive to that package
 - Pricing remains consistent across packages
@@ -20,17 +21,20 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ### New Tables & Fields
 
 **`addons` table:**
+
 - Added `package_id` (UUID, nullable)
   - NULL = global add-on (available to multiple packages)
   - Set = custom add-on for that specific package
 
 **`package_addons` table (junction):**
+
 - `id` (UUID, PK)
 - `package_id` (FK → packages)
 - `addon_id` (FK → addons)
 - Links packages to their available global add-ons
 
 ### Migration
+
 - File: `drizzle/0005_lean_scarlet_spider.sql`
 - Run: `npm run db:migrate`
 - Data clearing: `npm run clear-bookings` (script available)
@@ -40,20 +44,24 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ## Admin Features
 
 ### Package Add-ons Manager
+
 **Location:** `/admin/packages/:id`
 
 **Global Add-ons Section:**
+
 - Checkbox list of all global add-ons
 - Check = include in this package
 - Uncheck = remove from this package
 - Real-time updates via server actions
 
 **Custom Add-ons Section:**
+
 - List of add-ons created specifically for this package
 - Form to create new custom add-ons (name + price)
 - Delete button with confirmation (green background)
 
 **Server Actions:**
+
 - `linkGlobalAddon()` — attach global add-on to package
 - `unlinkGlobalAddon()` — detach global add-on from package
 - `createCustomAddon()` — create package-specific add-on
@@ -66,17 +74,20 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ### New Booking (`/admin/bookings/new`)
 
 **Add-on Filtering:**
+
 - Only shows add-ons available for the selected package
 - Dynamically updates when package selection changes
 - Combines global + custom add-ons for that package
 
 **Date/Time Selection:**
+
 - Split date picker (`<input type="date">`)
 - Split time picker (`<input type="time">`)
 - Supports advance bookings (days/weeks/months ahead)
 - Calendar UX for easy date selection
 
 **End Time Display:**
+
 - Prominent blue card showing estimated end time
 - Displays package duration below
 - Updates dynamically as date/time changes
@@ -84,12 +95,14 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ### Edit Booking (`/admin/bookings/:id`)
 
 **Package Editing:**
+
 - "Edit" button on Package field (pending/confirmed only)
 - Dropdown to change package
 - Automatically recalculates total + payment status
 - Add-ons filtered by new package
 
 **Add-ons Display:**
+
 - Only shows add-ons available for that booking's package
 - Prevents invalid add-on assignments
 - Clean separation of linked vs custom add-ons
@@ -99,11 +112,13 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ## Code Changes
 
 ### Files Created
+
 - `src/app/admin/bookings/_components/PackageEditor.tsx` — Package switcher for bookings
 - `src/app/admin/packages/_components/PackageAddonsManager.tsx` — Admin add-ons manager
 - `scripts/clear-bookings.ts` — Data clearing utility
 
 ### Files Modified
+
 - `src/db/schema.ts` — Added package_id to addons, created packageAddons table
 - `src/app/admin/packages/actions.ts` — 4 new server actions for add-on management
 - `src/app/admin/packages/[id]/page.tsx` — Integrated PackageAddonsManager
@@ -118,6 +133,7 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ## How It Works
 
 ### Admin Workflow
+
 1. Create a package
 2. Go to package details → Add-ons section
 3. Check global add-ons to include
@@ -125,6 +141,7 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 5. Save automatically
 
 ### Booking Workflow
+
 1. Create new booking
 2. Select a package
 3. Available add-ons for that package appear
@@ -133,6 +150,7 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 6. Confirm booking
 
 ### Editing Workflow
+
 1. Open existing booking
 2. Click "Edit" next to Package
 3. Select new package
@@ -151,7 +169,7 @@ Redesigned the add-ons system to be **package-specific** instead of globally ava
 ✅ **Calendar date picker** — Better UX for advance bookings  
 ✅ **Prominent end time** — Can't miss when booking ends  
 ✅ **Deduplication** — Prevents duplicate add-ons in lists  
-✅ **Proper Drizzle queries** — Uses `and()` for multi-condition where clauses  
+✅ **Proper Drizzle queries** — Uses `and()` for multi-condition where clauses
 
 ---
 

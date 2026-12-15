@@ -5,16 +5,16 @@ Staff-operated (admin + staff); client self-booking is planned. Built phase by p
 
 ## Stack
 
-| Layer        | Choice                                              |
-| ------------ | --------------------------------------------------- |
-| Framework    | Next.js 16 (App Router, RSC), TypeScript strict     |
-| Styling      | Tailwind CSS 4 (dark-first, WCAG 2.2 AA floor)      |
-| Database     | Neon serverless Postgres                            |
-| ORM          | Drizzle ORM + Drizzle Kit migrations                |
-| Auth         | Auth.js (NextAuth v5) — `admin` / `staff` roles     |
-| Lint/format  | Biome                                               |
-| Tests        | Vitest (unit) · Playwright (e2e)                    |
-| Host / CI    | Vercel · GitHub Actions                             |
+| Layer       | Choice                                          |
+| ----------- | ----------------------------------------------- |
+| Framework   | Next.js 16 (App Router, RSC), TypeScript strict |
+| Styling     | Tailwind CSS 4 (dark-first, WCAG 2.2 AA floor)  |
+| Database    | Neon serverless Postgres                        |
+| ORM         | Drizzle ORM + Drizzle Kit migrations            |
+| Auth        | Auth.js (NextAuth v5) — `admin` / `staff` roles |
+| Lint/format | Biome                                           |
+| Tests       | Vitest (unit) · Playwright (e2e)                |
+| Host / CI   | Vercel · GitHub Actions                         |
 
 ## Prerequisites
 
@@ -43,18 +43,18 @@ Verify the database round-trips: open <http://localhost:3000/api/health> — exp
 
 ## Scripts
 
-| Script                | Does                                          |
-| --------------------- | --------------------------------------------- |
-| `npm run dev`         | Dev server                                    |
-| `npm run build`       | Production build                              |
-| `npm run lint`        | Biome lint + format check                     |
-| `npm run lint:fix`    | Biome autofix                                 |
-| `npm run typecheck`   | `tsc --noEmit`                                |
-| `npm run test`        | Vitest unit tests                             |
-| `npm run test:e2e`    | Playwright e2e (builds + starts the app)      |
-| `npm run db:generate` | Generate a migration from schema changes      |
-| `npm run db:migrate`  | Apply pending migrations                       |
-| `npm run db:studio`   | Drizzle Studio (browse data)                   |
+| Script                | Does                                     |
+| --------------------- | ---------------------------------------- |
+| `npm run dev`         | Dev server                               |
+| `npm run build`       | Production build                         |
+| `npm run lint`        | Biome lint + format check                |
+| `npm run lint:fix`    | Biome autofix                            |
+| `npm run typecheck`   | `tsc --noEmit`                           |
+| `npm run test`        | Vitest unit tests                        |
+| `npm run test:e2e`    | Playwright e2e (builds + starts the app) |
+| `npm run db:generate` | Generate a migration from schema changes |
+| `npm run db:migrate`  | Apply pending migrations                 |
+| `npm run db:studio`   | Drizzle Studio (browse data)             |
 
 ## Structure
 

@@ -5,6 +5,7 @@
 // unexported so they aren't exposed as endpoints.
 
 import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import {
@@ -475,8 +476,17 @@ export interface AuditDay {
   cashIncomeRecorded: number;
   /** Set when an admin corrected (or filed) this day's EOD on the Audit page. */
   eodEdit: AuditEodEdit | null;
+  /** Who filed the day's EOD report(s), when, and their notes (display only). */
+  eodFilings: AuditEodFiling[];
   /** Reported EOD − expected drawer cash. */
   variance: number | null;
+}
+
+export interface AuditEodFiling {
+  staffName: string | null;
+  /** ISO timestamp of the first save. */
+  filedAt: string;
+  notes: string | null;
 }
 
 export interface AuditEodEdit {
@@ -578,6 +588,8 @@ async function loadAuditDays(
 ): Promise<Omit<AuditDay, 'dayNumber' | 'inMonth'>[]> {
   const endExclusive = addDays(endInclusive, 1);
 
+  const reportStaff = alias(users, 'report_staff');
+
   // Drawer cash chains from one EOD report to the next, so cash figures are
   // loaded from the day after the last report before the range.
   const [anchor] = await db
@@ -634,9 +646,13 @@ async function loadAuditDays(
         editedAt: cashReports.editedAt,
         editReason: cashReports.editReason,
         editedByName: users.name,
+        staffName: reportStaff.name,
+        createdAt: cashReports.createdAt,
+        notes: cashReports.notes,
       })
       .from(cashReports)
       .leftJoin(users, eq(cashReports.editedBy, users.id))
+      .leftJoin(reportStaff, eq(cashReports.staffId, reportStaff.id))
       .where(and(gte(cashReports.date, flowStart), lt(cashReports.date, endExclusive))),
     db
       .select({ date: cashWithdrawals.date, amount: cashWithdrawals.amount })
@@ -698,8 +714,16 @@ async function loadAuditDays(
     (dailyWithdrawals.get(date) ?? 0) +
     (dailyAdvancesOut.get(date) ?? 0);
   const dailyEodEdit = new Map<string, AuditEodEdit>();
+  const dailyEodFilings = new Map<string, AuditEodFiling[]>();
   for (const row of reportRows) {
     add(dailyReported, row.date, parseFloat(row.amountReported));
+    const filings = dailyEodFilings.get(row.date) ?? [];
+    filings.push({
+      staffName: row.staffName,
+      filedAt: row.createdAt.toISOString(),
+      notes: row.notes,
+    });
+    dailyEodFilings.set(row.date, filings);
     if (row.editedAt) {
       dailyEodEdit.set(row.date, {
         originalAmount: row.originalAmount === null ? null : parseFloat(row.originalAmount),
@@ -764,6 +788,7 @@ async function loadAuditDays(
       reported,
       cashIncomeRecorded: round2(dailyCashIncome.get(date) ?? 0),
       eodEdit: dailyEodEdit.get(date) ?? null,
+      eodFilings: dailyEodFilings.get(date) ?? [],
       variance: reported === null || expected === null ? null : round2(reported - expected),
     });
   });

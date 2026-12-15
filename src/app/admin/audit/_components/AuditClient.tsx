@@ -10,7 +10,7 @@ import {
 import { DailyView } from './DailyView';
 import { MonthlyView } from './MonthlyView';
 import { OpeningCash } from './OpeningCash';
-import { AutoIcon, PeriodSummary } from './shared';
+import { AutoIcon, PeriodSummary, UI } from './shared';
 import { WeeklyView } from './WeeklyView';
 
 type View = 'daily' | 'weekly' | 'monthly';
@@ -52,12 +52,10 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
     getMonthlyAuditCalendar(y, m)
       .then((cal) => {
         setCalendar((prev) => {
-          // Preselect today on a fresh month load; keep the selection on a reload.
+          // A new month starts with no day open (the day opens in a lightbox);
+          // a reload after a save keeps the open day.
           if (!prev || prev.year !== cal.year || prev.month !== cal.month) {
-            const hasToday = cal.weeks.some((w) =>
-              w.some((d) => d.inMonth && d.date === cal.today),
-            );
-            setSelectedDate(hasToday ? cal.today : null);
+            setSelectedDate(null);
           }
           return cal;
         });
@@ -85,10 +83,10 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
   };
 
   return (
-    <div className="space-y-6 p-6">
+    <div className={`min-h-full space-y-6 p-4 sm:p-6 ${UI.page}`}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-        <h1 className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100">Audit</h1>
+        <h1 className={`text-3xl font-semibold ${UI.heading}`}>Audit</h1>
         <div className="flex flex-wrap items-center gap-3">
           <div
             role="tablist"
@@ -127,8 +125,9 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-        <p className="mb-4 text-xs text-zinc-500">
+      <div className={`${UI.card} p-4 sm:p-6`}>
+        {/* The calendar has its own legend; the full explanation stays on Weekly and Monthly. */}
+        <p className={`mb-4 text-xs text-zinc-500 ${view === 'daily' ? 'hidden' : ''}`}>
           <AutoIcon className="mr-0.5" /> Total is every booking payment that day, auto-computed
           (cash, GCash and other methods); Cash is the part paid in cash; Non-cash is the rest
           (GCash, bank transfers). Expenses includes every Expenses-module entry (Shopee, salary,

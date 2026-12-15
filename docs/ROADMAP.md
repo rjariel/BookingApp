@@ -10,17 +10,17 @@
 
 ## At a glance
 
-| Phase | Delivers | Group |
-|-------|----------|-------|
-| 0 | Next.js + Neon + Drizzle + Auth.js scaffold, schema migration, CI | **Now** |
-| 1 | Admin + staff auth, activity-log foundation | **Now** |
-| 2 | Inventory + stock ledger | Core |
-| 3 | Packages & Add-ons catalogs | Core |
-| 4 | Booking — required package + add-ons + usage, status, audit | Core |
-| 5 | Dashboard — summary, today's availability + bookings, activity log | Core |
-| 6 | Payments — dynamic methods, paid/unpaid/partial, revenue by method | Financial |
-| 7 | Expenses — salary + supply (auto-restock), cash flow | Financial |
-| — | Client login | Later |
+| Phase | Delivers                                                           | Group     |
+| ----- | ------------------------------------------------------------------ | --------- |
+| 0     | Next.js + Neon + Drizzle + Auth.js scaffold, schema migration, CI  | **Now**   |
+| 1     | Admin + staff auth, activity-log foundation                        | **Now**   |
+| 2     | Inventory + stock ledger                                           | Core      |
+| 3     | Packages & Add-ons catalogs                                        | Core      |
+| 4     | Booking — required package + add-ons + usage, status, audit        | Core      |
+| 5     | Dashboard — summary, today's availability + bookings, activity log | Core      |
+| 6     | Payments — dynamic methods, paid/unpaid/partial, revenue by method | Financial |
+| 7     | Expenses — salary + supply (auto-restock), cash flow               | Financial |
+| —     | Client login                                                       | Later     |
 
 ## Decisions locked
 
@@ -44,18 +44,18 @@
 ## Data model (Postgres / Drizzle)
 
 - **users** — role: `admin` (owner) / `staff` (enum extendable to `client` later)
-- **clients** — id, name, phone, email?, notes, **user_id?** *(nullable — attaches auth later)*
+- **clients** — id, name, phone, email?, notes, **user_id?** _(nullable — attaches auth later)_
 - **inventory_items** — id, name, price, description, **quantity**, reorder_level
 - **packages** — id, name, price, duration_min, details, active
-- **addons** — id, name, price, active  *(admin CRUD — dynamic dropdown of priced extras)*
+- **addons** — id, name, price, active _(admin CRUD — dynamic dropdown of priced extras)_
 - **bookings** — id, client_id, **package_id (required)**, starts_at, ends_at, **status**, **amount_total**, **amount_paid**, **payment_status** (paid/unpaid/partial), payment_mode_id?, notes, created_by, created_at
-- **booking_addons** — booking_id, addon_id, qty, unit_price  *(sold extras → add to total)*
-- **booking_items** — booking_id, item_id, qty  *(inventory consumed → usage + audit)*
-- **payment_modes** — id, name, active  *(admin CRUD — the dynamic payment dropdown)*
-- **expense_types** — id, name, **is_inventory_purchase**, active  *(admin CRUD — Salary, Supplies, Utilities…)*
+- **booking_addons** — booking_id, addon_id, qty, unit_price _(sold extras → add to total)_
+- **booking_items** — booking_id, item_id, qty _(inventory consumed → usage + audit)_
+- **payment_modes** — id, name, active _(admin CRUD — the dynamic payment dropdown)_
+- **expense_types** — id, name, **is_inventory_purchase**, active _(admin CRUD — Salary, Supplies, Utilities…)_
 - **expenses** — id, expense_type_id, amount, payment_mode_id, spent_on, description, **inventory_item_id?**, **qty?**, recorded_by, created_at
 - **stock_ledger** — id, item_id, delta, type (usage / restock / adjustment / wastage), booking_id?, expense_id?, staff_id, created_at
-- **activity_log** *(full audit)* — id, actor_id, action, entity_type, entity_id, summary (jsonb), created_at
+- **activity_log** _(full audit)_ — id, actor_id, action, entity_type, entity_id, summary (jsonb), created_at
 
 - **status** enum — `pending → confirmed → completed / cancelled / no_show` (server-side transitions)
 - **double-booking guard** — `btree_gist` exclusion constraint on (staff or resource, time range)
@@ -103,12 +103,12 @@
 - Concurrency — exclusion constraint rejects overlaps; typed conflict error
 - Every action writes to `activity_log`
 - **Exit** — booking saves with package + add-ons + items; total computes; stock drops; one wins on a slot race
-- *Payment status + method come in Phase 6*
+- _Payment status + method come in Phase 6_
 
 ## Phase 5 — Dashboard
 
 - **Goal** — daily operating view + audit access
-- **Summary** — today's bookings, low-stock alerts *(financial totals join in 6–7)*
+- **Summary** — today's bookings, low-stock alerts _(financial totals join in 6–7)_
 - **Available time for the day** — open slots from working hours − bookings − buffers
 - **Bookings for the day** — today's list with status + client + total
 - **Activity log view** (admin) — searchable who-did-what

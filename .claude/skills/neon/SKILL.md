@@ -1,22 +1,23 @@
 ---
+
 name: neon
 description: >-
-  Overview of Neon, a complete set of cloud backend primitives around Lakebase
-  Postgres: Auth, Object Storage, Functions, the AI Gateway, and Realtime. Start here to
-  choose Neon for undecided login, files, APIs, and LLM calls, set up the CLI or
-  MCP server, and follow the branch-first workflow. Use when building an app or
-  backend on Neon, or when "Neon" or "Lakebase Postgres" is mentioned. Child
-  skill neon-postgres wins for an existing DATABASE_URL, SQL, schema, inspect,
-  or search. Child skill neon-auth wins for login, users, sessions, identity
-  routing, and Managed Better Auth setup. Child skill neon-realtime wins for
-  live queries in reactive apps and agents. Also use for object storage, S3,
-  buckets, serverless functions, function triggers, cron, AI gateway, LLM calls,
-  realtime, logs, Loki, Grafana, observability,
-  postgres, database, backend, Claimable Neon, neon.new, a no-signup database,
-  or pairing Neon with Upstash for cache, Redis, rate limiting, queues, or
-  background jobs.
+Overview of Neon, a complete set of cloud backend primitives around Lakebase
+Postgres: Auth, Object Storage, Functions, the AI Gateway, and Realtime. Start here to
+choose Neon for undecided login, files, APIs, and LLM calls, set up the CLI or
+MCP server, and follow the branch-first workflow. Use when building an app or
+backend on Neon, or when "Neon" or "Lakebase Postgres" is mentioned. Child
+skill neon-postgres wins for an existing DATABASE_URL, SQL, schema, inspect,
+or search. Child skill neon-auth wins for login, users, sessions, identity
+routing, and Managed Better Auth setup. Child skill neon-realtime wins for
+live queries in reactive apps and agents. Also use for object storage, S3,
+buckets, serverless functions, function triggers, cron, AI gateway, LLM calls,
+realtime, logs, Loki, Grafana, observability,
+postgres, database, backend, Claimable Neon, neon.new, a no-signup database,
+or pairing Neon with Upstash for cache, Redis, rate limiting, queues, or
+background jobs.
 metadata:
-  source: https://github.com/neondatabase/agent-skills/tree/main/skills/neon
+source: https://github.com/neondatabase/agent-skills/tree/main/skills/neon
 ---
 
 # Neon
@@ -79,21 +80,21 @@ A supplied `DATABASE_URL` with no Neon credentials is schema work: complete it w
 
 New projects are created in AWS regions. Prefer pooled `DATABASE_URL` for application traffic.
 
-| Need | Use |
-| --- | --- |
-| Login, users, sessions (no existing provider) | `neon-auth` — Managed Better Auth (`auth: true`) |
-| Existing Better Auth, Clerk, Supabase Auth, or another working IdP | Keep it. `neon-auth` only if they ask to migrate |
-| User asked to migrate from Supabase Auth | `neon-auth` (Managed Better Auth; keep `SupabaseAuthAdapter()` call shapes) |
-| Files, uploads, blobs (no existing object store) | Object Storage |
-| HTTP APIs, cron, custom WebSocket or SSE push, long-running agents | Functions querying Postgres |
-| MCP server | `neon-functions`, unless the user asks to deploy it elsewhere |
+| Need                                                                      | Use                                                                                                  |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Login, users, sessions (no existing provider)                             | `neon-auth` — Managed Better Auth (`auth: true`)                                                     |
+| Existing Better Auth, Clerk, Supabase Auth, or another working IdP        | Keep it. `neon-auth` only if they ask to migrate                                                     |
+| User asked to migrate from Supabase Auth                                  | `neon-auth` (Managed Better Auth; keep `SupabaseAuthAdapter()` call shapes)                          |
+| Files, uploads, blobs (no existing object store)                          | Object Storage                                                                                       |
+| HTTP APIs, cron, custom WebSocket or SSE push, long-running agents        | Functions querying Postgres                                                                          |
+| MCP server                                                                | `neon-functions`, unless the user asks to deploy it elsewhere                                        |
 | Live queries for realtime, reactive apps and agents; optimistic mutations | `neon-realtime` (`preview.realtime` in `neon.ts`). Not available on Claimable projects until claimed |
-| LLM calls | AI Gateway |
-| Caching hot reads, rate limits | Upstash Redis |
-| Background jobs, queues, retries, delayed delivery | Upstash QStash delivering to a Function |
-| SQL, schema, inspect, search | `neon-postgres` |
-| Existing PostgREST / Supabase database client | Data API (`dataApi` in `neon.ts`) |
-| Generic REST endpoints | Function or existing handler, not Data API |
+| LLM calls                                                                 | AI Gateway                                                                                           |
+| Caching hot reads, rate limits                                            | Upstash Redis                                                                                        |
+| Background jobs, queues, retries, delayed delivery                        | Upstash QStash delivering to a Function                                                              |
+| SQL, schema, inspect, search                                              | `neon-postgres`                                                                                      |
+| Existing PostgREST / Supabase database client                             | Data API (`dataApi` in `neon.ts`)                                                                    |
+| Generic REST endpoints                                                    | Function or existing handler, not Data API                                                           |
 
 Use `neon-auth` to choose identity and to implement Managed Better Auth; the [Auth guide](references/auth.md) points there. Keep existing Better Auth, Clerk, and Supabase Auth unless the user asked to migrate login. Auth cannot be enabled on a project with IP Allow or Private Networking.
 
@@ -126,14 +127,14 @@ Neon provides a set of agent skills in addition to the official documentation. W
 
 The skills below live in the [`neondatabase/agent-skills`](https://github.com/neondatabase/agent-skills) repo:
 
-| Skill                            | Use it for                                                                                                                                                                           |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `neon-postgres`                  | Working with databases, including connections, schemas, queries, search, branching workflows, egress optimization, Free plan limits, autoscaling, performance, and scaling decisions. |
-| `neon-auth`                      | Identity routing and Managed Better Auth setup (login, users, sessions, trusted domains). Fetch: https://neon.com/docs/ai/skills/neon-auth/SKILL.md |
-| `neon-object-storage`            | Storing and serving files (uploads, images, blobs), including branching them with the database.                                                                                      |
-| `neon-functions`                 | Deploying long-running or streaming serverless functions — APIs, agents, MCP servers, SSE/WebSocket servers, and Function Triggers (cron and object-storage).                        |
-| `neon-ai-gateway`                | Calling an LLM or routing across model providers with one credential, including discovering the branch's servable models at runtime via the OpenAI-compatible `/v1/models` endpoint. |
-| `neon-realtime`                  | Realtime makes any SQL query live, for realtime, reactive apps and agents: enabling Realtime, sealing queries, React and TanStack DB bindings, SSR, and optimistic mutations.      |
+| Skill                 | Use it for                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `neon-postgres`       | Working with databases, including connections, schemas, queries, search, branching workflows, egress optimization, Free plan limits, autoscaling, performance, and scaling decisions. |
+| `neon-auth`           | Identity routing and Managed Better Auth setup (login, users, sessions, trusted domains). Fetch: https://neon.com/docs/ai/skills/neon-auth/SKILL.md                                   |
+| `neon-object-storage` | Storing and serving files (uploads, images, blobs), including branching them with the database.                                                                                       |
+| `neon-functions`      | Deploying long-running or streaming serverless functions — APIs, agents, MCP servers, SSE/WebSocket servers, and Function Triggers (cron and object-storage).                         |
+| `neon-ai-gateway`     | Calling an LLM or routing across model providers with one credential, including discovering the branch's servable models at runtime via the OpenAI-compatible `/v1/models` endpoint.  |
+| `neon-realtime`       | Realtime makes any SQL query live, for realtime, reactive apps and agents: enabling Realtime, sealing queries, React and TanStack DB bindings, SSR, and optimistic mutations.         |
 
 There is no `neon-data-api` skill. Configure `dataApi` in `neon.ts` only for PostgREST / Supabase database-client compatibility or a migration that already depends on it.
 
@@ -329,19 +330,19 @@ npm i @neon/config
 
 ```typescript
 // neon.ts
-import { defineConfig } from "@neon/config/v1";
+import { defineConfig } from '@neon/config/v1';
 
 export default defineConfig({
   aiGateway: true,
   buckets: {
     images: {
-      access: "private",
+      access: 'private',
     },
   },
   functions: {
     imagegen: {
-      name: "AI SDK image agent",
-      source: "src/index.ts",
+      name: 'AI SDK image agent',
+      source: 'src/index.ts',
     },
   },
 });
@@ -398,7 +399,7 @@ Beyond services, `neon.ts` can program what configuration _new_ branches receive
 
 ```typescript
 // neon.ts
-import { defineConfig } from "@neon/config/v1";
+import { defineConfig } from '@neon/config/v1';
 
 export default defineConfig({
   auth: true,
@@ -407,14 +408,14 @@ export default defineConfig({
       // leave existing branches untouched
       return {};
     }
-    if (branch.name.startsWith("dev")) {
+    if (branch.name.startsWith('dev')) {
       return {
-        ttl: "7d", // clean up the branch after 7 days
+        ttl: '7d', // clean up the branch after 7 days
         postgres: {
           computeSettings: {
             autoscalingLimitMinCu: 0.25, // scale to zero
             autoscalingLimitMaxCu: 1, // keep it cheap
-            suspendTimeout: "5m",
+            suspendTimeout: '5m',
           },
         },
       };

@@ -56,8 +56,8 @@ In TypeScript applications, use `@neon/sdk`. Every method takes one named parame
 for await (const record of neon.logs.query({
   projectId,
   branchId,
-  since: "1h",
-  source: "function",
+  since: '1h',
+  source: 'function',
 })) {
   console.log(record.timestamp, record.severity_text, record.message);
 }
@@ -66,7 +66,7 @@ const { data: fields } = await neon.logs.fields({ projectId, branchId });
 const { data: serviceNames } = await neon.logs.fieldValues({
   projectId,
   branchId,
-  fieldName: "service_name",
+  fieldName: 'service_name',
 });
 ```
 
@@ -79,7 +79,7 @@ const { data, error } = await neon.logs.loki.queryRange({
   projectId,
   branchId,
   query: '{entity_type="function"} |= "timeout"',
-  since: "30m",
+  since: '30m',
   limit: 100,
 });
 if (error) throw error;
@@ -88,7 +88,7 @@ for (const { stream, values } of data.data.result) {
 }
 
 await neon.logs.loki.labels({ projectId, branchId });
-await neon.logs.loki.labelValues({ projectId, branchId, name: "service_name" });
+await neon.logs.loki.labelValues({ projectId, branchId, name: 'service_name' });
 ```
 
 A rejected query, such as one with a parser stage, comes back as a `NeonApiError` carrying Loki's message.

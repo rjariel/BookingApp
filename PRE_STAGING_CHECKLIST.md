@@ -23,14 +23,14 @@ npm run dev
 
 ## Code Validation
 
-| Check | Status | Details |
-|-------|--------|---------|
-| **TypeScript** | ✅ Clean | 1 utility script warning (non-critical) |
-| **Lint** | ✅ Pass | Biome checks pass |
-| **Core flows** | ✅ Tested | Auth, bookings, inventory, cashflow |
-| **BookingForm** | ✅ Fixed | No runtime errors |
-| **Build** | ⚠️ Sandbox issue | Use `NODE_OPTIONS="--max-old-space-size=3072"` locally |
-| **Database** | ✅ Ready | 21 tables, migrations up-to-date |
+| Check           | Status           | Details                                                |
+| --------------- | ---------------- | ------------------------------------------------------ |
+| **TypeScript**  | ✅ Clean         | 1 utility script warning (non-critical)                |
+| **Lint**        | ✅ Pass          | Biome checks pass                                      |
+| **Core flows**  | ✅ Tested        | Auth, bookings, inventory, cashflow                    |
+| **BookingForm** | ✅ Fixed         | No runtime errors                                      |
+| **Build**       | ⚠️ Sandbox issue | Use `NODE_OPTIONS="--max-old-space-size=3072"` locally |
+| **Database**    | ✅ Ready         | 21 tables, migrations up-to-date                       |
 
 ## Before Deploying to Staging
 
@@ -64,6 +64,7 @@ NODE_ENV=production             (auto-set on most platforms)
 ## Testing in Staging
 
 ### Core Happy Path (10 min)
+
 1. Login with admin account
 2. Create a test package (if not exists)
 3. Create a test add-on
@@ -72,12 +73,14 @@ NODE_ENV=production             (auto-set on most platforms)
 6. Check cash flow recorded payment
 
 ### Permissions Test (5 min)
+
 1. Create a staff user via admin
 2. Log out, log in as staff
 3. Verify staff sees only allowed modules
 4. Try accessing locked module → should get 403
 
 ### Data Integrity Test (5 min)
+
 1. Create booking with 5 add-ons
 2. Refresh page → data persists
 3. Create second booking same time → prevented by constraint
@@ -88,16 +91,19 @@ NODE_ENV=production             (auto-set on most platforms)
 ## Troubleshooting
 
 **Build fails locally?**
+
 ```bash
 NODE_OPTIONS="--max-old-space-size=3072" npm run build
 ```
 
 **Database migration error?**
+
 ```bash
 npm run db:studio  # Open Drizzle Studio to inspect schema
 ```
 
 **Login not working?**
+
 ```bash
 # Recreate admin user
 npm run create-admin new-email@domain.com "New Name" "newpass123"
@@ -105,6 +111,7 @@ npm run create-admin new-email@domain.com "New Name" "newpass123"
 
 **Booking creation fails?**
 Check error message in browser console. Most common:
+
 - Missing package (create one in admin)
 - Inventory out of stock
 - Double-booking conflict
@@ -114,6 +121,7 @@ Check error message in browser console. Most common:
 ## Success Criteria
 
 Staging is ready when:
+
 - ✅ All owners can log in
 - ✅ Create booking flow completes without errors
 - ✅ Double-booking is prevented

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import {
+  activityLog,
   cashAdvances,
   cashEditRequests,
   cashIncome,
@@ -906,6 +907,7 @@ async function StaffView({
     myIncome,
     myWithdrawals,
     myRequests,
+    adminEdits,
   ] = await Promise.all([
     db
       .select({
@@ -972,6 +974,8 @@ async function StaffView({
         status: cashEditRequests.status,
         newValues: cashEditRequests.newValues,
         reviewNote: cashEditRequests.reviewNote,
+        createdAt: cashEditRequests.createdAt,
+        reviewedAt: cashEditRequests.reviewedAt,
       })
       .from(cashEditRequests)
       .where(
@@ -982,6 +986,24 @@ async function StaffView({
       )
       .orderBy(desc(cashEditRequests.createdAt))
       .limit(300),
+    // Direct admin edits, newest first. They're only in the activity log, so a
+    // later one has to be checked against each entry's latest request.
+    db
+      .select({
+        entityType: activityLog.entityType,
+        entityId: activityLog.entityId,
+        summary: activityLog.summary,
+        createdAt: activityLog.createdAt,
+      })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.action, 'admin_edit'),
+          gte(activityLog.createdAt, new Date(Date.now() - 90 * 86_400_000)),
+        ),
+      )
+      .orderBy(desc(activityLog.createdAt))
+      .limit(500),
   ]);
 
   const lockedDates = new Set(lockedRows.map((r) => r.date));
@@ -990,10 +1012,29 @@ async function StaffView({
     const key = `${r.entityType}:${r.entityId}`;
     if (!latestRequest.has(key)) latestRequest.set(key, r);
   }
+  const latestAdminEdit = new Map<string, { at: Date; reason: string | null }>();
+  for (const e of adminEdits) {
+    const key = `${e.entityType}:${e.entityId}`;
+    if (latestAdminEdit.has(key)) continue;
+    const reason = (e.summary as { reason?: unknown } | null)?.reason;
+    latestAdminEdit.set(key, {
+      at: e.createdAt,
+      reason: typeof reason === 'string' ? reason : null,
+    });
+  }
   const requestFor = (kind: CashEditKind, id: string) => latestRequest.get(`${kind}:${id}`) ?? null;
   const pendingFor = (kind: CashEditKind, id: string) => {
     const r = requestFor(kind, id);
     return r?.status === 'pending' ? r.newValues : null;
+  };
+  /** What the entry's badge shows: an admin edit newer than the latest request wins. */
+  const statusFor = (kind: CashEditKind, id: string): EntryEditStatus | null => {
+    const request = requestFor(kind, id);
+    const edit = latestAdminEdit.get(`${kind}:${id}`);
+    if (edit && (!request || edit.at >= (request.reviewedAt ?? request.createdAt))) {
+      return { type: 'admin_edit', reason: edit.reason };
+    }
+    return request ? { type: 'request', ...request } : null;
   };
 
   const myEntries = [
@@ -1094,7 +1135,7 @@ async function StaffView({
                   maxDate={today}
                   triggerLabel="Request a change"
                 />
-                <EditStatus request={requestFor('cash_report', todayReport.id)} />
+                <EditStatus status={statusFor('cash_report', todayReport.id)} />
               </div>
             </div>
           ) : (
@@ -1165,7 +1206,7 @@ async function StaffView({
                             <span className="text-xs text-zinc-400">Confirmed by admin</span>
                           ) : (
                             <span className="inline-flex flex-wrap items-center justify-end gap-2">
-                              <EditStatus request={requestFor('cash_report', report.id)} />
+                              <EditStatus status={statusFor('cash_report', report.id)} />
                               <EditEntryDialog
                                 kind="cash_report"
                                 id={report.id}
@@ -1232,7 +1273,7 @@ async function StaffView({
                     </td>
                     <td className="py-3 text-right whitespace-nowrap">
                       <span className="inline-flex flex-wrap items-center justify-end gap-2">
-                        <EditStatus request={requestFor(e.kind, e.id)} />
+                        <EditStatus status={statusFor(e.kind, e.id)} />
                         <EditEntryDialog
                           kind={e.kind}
                           id={e.id}
@@ -1259,7 +1300,13 @@ type EditRequestStatus = {
   status: 'pending' | 'approved' | 'rejected' | 'superseded';
   newValues: CashEditValues;
   reviewNote: string | null;
+  createdAt: Date;
+  reviewedAt: Date | null;
 };
+
+type EntryEditStatus =
+  | ({ type: 'request' } & EditRequestStatus)
+  | { type: 'admin_edit'; reason: string | null };
 
 const phDateTime = (d: Date) =>
   d.toLocaleString('en-PH', { timeZone: PH_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' });
@@ -1293,10 +1340,23 @@ function ChangeList({
   );
 }
 
-/** Staff-facing status of their latest change request on an entry. */
-function EditStatus({ request }: { request: EditRequestStatus | null }) {
-  if (!request) return null;
+/** Staff-facing status of an entry: their latest request, or a newer admin edit. */
+function EditStatus({ status }: { status: EntryEditStatus | null }) {
+  if (!status) return null;
   const base = 'rounded-full px-2 py-0.5 text-xs font-medium';
+  if (status.type === 'admin_edit' || status.status === 'superseded') {
+    // Superseded as the latest request also means an admin edited it directly.
+    const reason = status.type === 'admin_edit' ? status.reason : null;
+    return (
+      <span
+        className={`${base} bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400`}
+        title={reason ?? undefined}
+      >
+        Edited by admin{reason ? `: ${reason}` : ''}
+      </span>
+    );
+  }
+  const request = status;
   if (request.status === 'pending') {
     return (
       <span
@@ -1326,12 +1386,7 @@ function EditStatus({ request }: { request: EditRequestStatus | null }) {
       </span>
     );
   }
-  // Superseded, and it's the latest request: an admin edited the entry directly.
-  return (
-    <span className={`${base} bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400`}>
-      Edited by admin
-    </span>
-  );
+  return null;
 }
 
 // ── Micro-components ───────────────────────────────────────────────────

@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import {
+  activityLog,
   cashAdvances,
+  cashEditRequests,
   cashIncome,
   cashReports,
   cashWithdrawals,
@@ -13,12 +15,22 @@ import {
   users,
 } from '@/db/schema';
 import { loadDailyPayments } from '@/lib/booking-payments';
+import {
+  CASH_EDIT_FIELD_LABELS,
+  CASH_EDIT_KIND_LABELS,
+  type CashEditKind,
+  type CashEditValues,
+  diffCashEdit,
+  normalizeAmount,
+} from '@/lib/cash-edits';
 import { requireModule } from '@/lib/permissions';
-import { phDateStr } from '@/lib/timezone';
+import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import CashAdvanceForm from './_components/CashAdvanceForm';
 import CashReportForm from './_components/CashReportForm';
+import EditEntryDialog from './_components/EditEntryDialog';
 import IncomeForm from './_components/IncomeForm';
 import OpeningBalanceForm from './_components/OpeningBalanceForm';
+import ReviewEditButtons from './_components/ReviewEditButtons';
 import WithdrawalForm from './_components/WithdrawalForm';
 import { listIncomeSources } from './actions';
 
@@ -111,6 +123,7 @@ async function AdminView({ today }: { today: string; actorId: string }) {
     activeStaff,
     advanceRows,
     incomeSources,
+    pendingEdits,
   ] = await Promise.all([
     // 1. Studio totals: a real opening balance (if set) + cash in/expenses/
     // withdrawals from that date forward — not assumed ₱0 at the start of time.
@@ -250,6 +263,22 @@ async function AdminView({ today }: { today: string; actorId: string }) {
       .orderBy(desc(cashAdvances.date), desc(cashAdvances.createdAt)),
     // Source picker for the "Record cash income" form
     listIncomeSources(today),
+    // Staff change requests waiting for an admin, oldest first.
+    db
+      .select({
+        id: cashEditRequests.id,
+        entityType: cashEditRequests.entityType,
+        reason: cashEditRequests.reason,
+        oldValues: cashEditRequests.oldValues,
+        newValues: cashEditRequests.newValues,
+        createdAt: cashEditRequests.createdAt,
+        requesterName: users.name,
+        requesterEmail: users.email,
+      })
+      .from(cashEditRequests)
+      .innerJoin(users, eq(cashEditRequests.requestedBy, users.id))
+      .where(eq(cashEditRequests.status, 'pending'))
+      .orderBy(cashEditRequests.createdAt),
   ]);
 
   const {
@@ -347,6 +376,59 @@ async function AdminView({ today }: { today: string; actorId: string }) {
         <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Cash Flow</h1>
         <p className="mt-1 text-sm text-zinc-500">Studio cash overview — all staff, all time.</p>
       </div>
+
+      {pendingEdits.length > 0 && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900/60 dark:bg-amber-950/10">
+          <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+            Change requests waiting for you ({pendingEdits.length})
+          </h2>
+          <p className="mb-3 text-xs text-zinc-500">
+            Staff asked to change entries they already saved. The saved values stay in every total
+            until you approve.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-amber-200 text-left text-xs text-zinc-500 dark:border-amber-900/60">
+                  <th className="pb-2 pr-4 font-medium">Asked</th>
+                  <th className="pb-2 pr-4 font-medium">Staff</th>
+                  <th className="pb-2 pr-4 font-medium">Entry</th>
+                  <th className="pb-2 pr-4 font-medium">Change</th>
+                  <th className="pb-2 pr-4 font-medium">Why</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Decision</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-100 dark:divide-amber-900/40">
+                {pendingEdits.map((r) => (
+                  <tr key={r.id} className="align-top">
+                    <td className="py-3 pr-4 text-xs text-zinc-500 whitespace-nowrap">
+                      {phDateTime(r.createdAt)}
+                    </td>
+                    <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200">
+                      {r.requesterName ?? r.requesterEmail}
+                    </td>
+                    <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                      {CASH_EDIT_KIND_LABELS[r.entityType]}
+                      <span className="block text-xs text-zinc-500">{r.oldValues.date}</span>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <ChangeList kind={r.entityType} before={r.oldValues} after={r.newValues} />
+                    </td>
+                    <td className="py-3 pr-4 text-xs text-zinc-600 dark:text-zinc-400 max-w-[220px]">
+                      {r.reason}
+                    </td>
+                    <td className="py-3">
+                      <ReviewEditButtons requestId={r.id} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Summary cards */}
       <div>
@@ -537,6 +619,9 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                   <th className="pb-2 text-right font-medium">Reported</th>
                   <th className="pb-2 text-center font-medium">Variance</th>
                   <th className="pb-2 font-medium">Notes</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Edit</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -557,8 +642,21 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                         {fmt(reported)}
                       </td>
                       <td className="py-3 pr-4 text-center">{varianceBadge(variance)}</td>
-                      <td className="py-3 text-zinc-400 text-xs max-w-[200px] truncate">
+                      <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[200px] truncate">
                         {r.notes ?? '—'}
+                      </td>
+                      <td className="py-3 text-right">
+                        <EditEntryDialog
+                          kind="cash_report"
+                          id={r.id}
+                          values={{
+                            date: r.date,
+                            amount: normalizeAmount(r.amountReported),
+                            notes: r.notes,
+                          }}
+                          mode="direct"
+                          maxDate={today}
+                        />
                       </td>
                     </tr>
                   );
@@ -584,6 +682,9 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                   <th className="pb-2 font-medium">By</th>
                   <th className="pb-2 text-right font-medium">Amount</th>
                   <th className="pb-2 font-medium">Notes</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Edit</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -597,8 +698,22 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                     <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                       {fmt(e.amount)}
                     </td>
-                    <td className="py-3 text-zinc-400 text-xs max-w-[160px] truncate">
+                    <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[160px] truncate">
                       {e.notes ?? '—'}
+                    </td>
+                    <td className="py-3 text-right">
+                      <EditEntryDialog
+                        kind="cash_income"
+                        id={e.id}
+                        values={{
+                          date: e.date,
+                          amount: normalizeAmount(e.amount),
+                          source: e.source,
+                          notes: e.notes,
+                        }}
+                        mode="direct"
+                        maxDate={today}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -625,6 +740,9 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                   <th className="pb-2 font-medium">By</th>
                   <th className="pb-2 text-right font-medium">Amount</th>
                   <th className="pb-2 font-medium">Notes</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Edit</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -638,8 +756,22 @@ async function AdminView({ today }: { today: string; actorId: string }) {
                     <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                       {fmt(w.amount)}
                     </td>
-                    <td className="py-3 text-zinc-400 text-xs max-w-[160px] truncate">
+                    <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[160px] truncate">
                       {w.notes ?? '—'}
+                    </td>
+                    <td className="py-3 text-right">
+                      <EditEntryDialog
+                        kind="cash_withdrawal"
+                        id={w.id}
+                        values={{
+                          date: w.date,
+                          amount: normalizeAmount(w.amount),
+                          reason: w.reason,
+                          notes: w.notes,
+                        }}
+                        mode="direct"
+                        maxDate={today}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -765,7 +897,18 @@ async function StaffView({
 }) {
   // Their EOD reports, their manually logged income by day, and the income-source
   // picker — independent, so fetched in parallel.
-  const [reports, dailyRevenue, incomeSources, [lockedToday]] = await Promise.all([
+  const since = phDateStr(new Date(Date.now() - 60 * 86_400_000));
+  const [
+    reports,
+    dailyRevenue,
+    incomeSources,
+    [lockedToday],
+    lockedRows,
+    myIncome,
+    myWithdrawals,
+    myRequests,
+    adminEdits,
+  ] = await Promise.all([
     db
       .select({
         id: cashReports.id,
@@ -794,7 +937,136 @@ async function StaffView({
       .from(cashReports)
       .where(and(eq(cashReports.date, today), isNotNull(cashReports.editedBy)))
       .limit(1),
+    // Days an admin confirmed on the Audit page: their EODs can't be changed by staff.
+    db
+      .selectDistinct({ date: cashReports.date })
+      .from(cashReports)
+      .where(and(gte(cashReports.date, since), isNotNull(cashReports.editedBy))),
+    db
+      .select({
+        id: cashIncome.id,
+        date: cashIncome.date,
+        amount: cashIncome.amount,
+        source: cashIncome.source,
+        notes: cashIncome.notes,
+      })
+      .from(cashIncome)
+      .where(and(eq(cashIncome.recordedBy, staffId), gte(cashIncome.date, since)))
+      .orderBy(desc(cashIncome.date), desc(cashIncome.createdAt))
+      .limit(100),
+    db
+      .select({
+        id: cashWithdrawals.id,
+        date: cashWithdrawals.date,
+        amount: cashWithdrawals.amount,
+        reason: cashWithdrawals.reason,
+        notes: cashWithdrawals.notes,
+      })
+      .from(cashWithdrawals)
+      .where(and(eq(cashWithdrawals.withdrawnBy, staffId), gte(cashWithdrawals.date, since)))
+      .orderBy(desc(cashWithdrawals.date), desc(cashWithdrawals.createdAt))
+      .limit(100),
+    // Their change requests, newest first: the first one per entry is its status.
+    db
+      .select({
+        entityType: cashEditRequests.entityType,
+        entityId: cashEditRequests.entityId,
+        status: cashEditRequests.status,
+        newValues: cashEditRequests.newValues,
+        reviewNote: cashEditRequests.reviewNote,
+        createdAt: cashEditRequests.createdAt,
+        reviewedAt: cashEditRequests.reviewedAt,
+      })
+      .from(cashEditRequests)
+      .where(
+        and(
+          eq(cashEditRequests.requestedBy, staffId),
+          gte(cashEditRequests.createdAt, new Date(Date.now() - 90 * 86_400_000)),
+        ),
+      )
+      .orderBy(desc(cashEditRequests.createdAt))
+      .limit(300),
+    // Direct admin edits, newest first. They're only in the activity log, so a
+    // later one has to be checked against each entry's latest request.
+    db
+      .select({
+        entityType: activityLog.entityType,
+        entityId: activityLog.entityId,
+        summary: activityLog.summary,
+        createdAt: activityLog.createdAt,
+      })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.action, 'admin_edit'),
+          gte(activityLog.createdAt, new Date(Date.now() - 90 * 86_400_000)),
+        ),
+      )
+      .orderBy(desc(activityLog.createdAt))
+      .limit(500),
   ]);
+
+  const lockedDates = new Set(lockedRows.map((r) => r.date));
+  const latestRequest = new Map<string, EditRequestStatus>();
+  for (const r of myRequests) {
+    const key = `${r.entityType}:${r.entityId}`;
+    if (!latestRequest.has(key)) latestRequest.set(key, r);
+  }
+  const latestAdminEdit = new Map<string, { at: Date; reason: string | null }>();
+  for (const e of adminEdits) {
+    const key = `${e.entityType}:${e.entityId}`;
+    if (latestAdminEdit.has(key)) continue;
+    const reason = (e.summary as { reason?: unknown } | null)?.reason;
+    latestAdminEdit.set(key, {
+      at: e.createdAt,
+      reason: typeof reason === 'string' ? reason : null,
+    });
+  }
+  const requestFor = (kind: CashEditKind, id: string) => latestRequest.get(`${kind}:${id}`) ?? null;
+  const pendingFor = (kind: CashEditKind, id: string) => {
+    const r = requestFor(kind, id);
+    return r?.status === 'pending' ? r.newValues : null;
+  };
+  /** What the entry's badge shows: an admin edit newer than the latest request wins. */
+  const statusFor = (kind: CashEditKind, id: string): EntryEditStatus | null => {
+    const request = requestFor(kind, id);
+    const edit = latestAdminEdit.get(`${kind}:${id}`);
+    if (edit && (!request || edit.at >= (request.reviewedAt ?? request.createdAt))) {
+      return { type: 'admin_edit', reason: edit.reason };
+    }
+    return request ? { type: 'request', ...request } : null;
+  };
+
+  const myEntries = [
+    ...myIncome.map((e) => ({
+      kind: 'cash_income' as const,
+      id: e.id,
+      date: e.date,
+      detail: e.source,
+      amount: e.amount,
+      notes: e.notes,
+      values: {
+        date: e.date,
+        amount: normalizeAmount(e.amount),
+        source: e.source,
+        notes: e.notes,
+      },
+    })),
+    ...myWithdrawals.map((w) => ({
+      kind: 'cash_withdrawal' as const,
+      id: w.id,
+      date: w.date,
+      detail: w.reason,
+      amount: w.amount,
+      notes: w.notes,
+      values: {
+        date: w.date,
+        amount: normalizeAmount(w.amount),
+        reason: w.reason,
+        notes: w.notes,
+      },
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
 
   const revenueByDate = new Map(dailyRevenue.map((r) => [r.date, parseFloat(r.cashIn)]));
 
@@ -843,12 +1115,31 @@ async function StaffView({
               Confirmed by an admin: {fmt(lockedToday.amountReported)}. Ask an admin if it needs to
               change.
             </p>
+          ) : todayReport ? (
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-500">
+                Saved. To correct it, request a change: an admin approves it before it replaces the
+                saved count.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <EditEntryDialog
+                  kind="cash_report"
+                  id={todayReport.id}
+                  values={{
+                    date: today,
+                    amount: normalizeAmount(todayReport.amountReported),
+                    notes: todayReport.notes,
+                  }}
+                  pending={pendingFor('cash_report', todayReport.id)}
+                  mode="request"
+                  maxDate={today}
+                  triggerLabel="Request a change"
+                />
+                <EditStatus status={statusFor('cash_report', todayReport.id)} />
+              </div>
+            </div>
           ) : (
-            <CashReportForm
-              defaultDate={today}
-              existingAmount={todayReport?.amountReported}
-              existingNotes={todayReport?.notes ?? undefined}
-            />
+            <CashReportForm defaultDate={today} />
           )}
         </section>
       </div>
@@ -868,6 +1159,9 @@ async function StaffView({
                   <th className="pb-2 text-right font-medium">Reported</th>
                   <th className="pb-2 text-center font-medium">Variance</th>
                   <th className="pb-2 font-medium">Notes</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Change</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -903,8 +1197,30 @@ async function StaffView({
                       <td className="py-3 pr-4 text-center">
                         {variance !== null ? varianceBadge(variance) : '—'}
                       </td>
-                      <td className="py-3 text-zinc-400 text-xs max-w-[160px] truncate">
+                      <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[160px] truncate">
                         {report?.notes ?? '—'}
+                      </td>
+                      <td className="py-3 text-right whitespace-nowrap">
+                        {report &&
+                          (lockedDates.has(date) ? (
+                            <span className="text-xs text-zinc-400">Confirmed by admin</span>
+                          ) : (
+                            <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                              <EditStatus status={statusFor('cash_report', report.id)} />
+                              <EditEntryDialog
+                                kind="cash_report"
+                                id={report.id}
+                                values={{
+                                  date,
+                                  amount: normalizeAmount(report.amountReported),
+                                  notes: report.notes,
+                                }}
+                                pending={pendingFor('cash_report', report.id)}
+                                mode="request"
+                                maxDate={today}
+                              />
+                            </span>
+                          ))}
                       </td>
                     </tr>
                   );
@@ -914,8 +1230,163 @@ async function StaffView({
           </div>
         )}
       </section>
+
+      {/* Their own income + withdrawals, so they can ask to correct one */}
+      <section>
+        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+          My income &amp; withdrawals
+        </h2>
+        <p className="mb-3 text-xs text-zinc-500">
+          Last 60 days. Saved entries change only after an admin approves your request.
+        </p>
+        {myEntries.length === 0 ? (
+          <p className="text-sm text-zinc-400">Nothing recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
+                  <th className="pb-2 pr-4 font-medium">Date</th>
+                  <th className="pb-2 pr-4 font-medium">Type</th>
+                  <th className="pb-2 pr-4 font-medium">Source / reason</th>
+                  <th className="pb-2 pr-4 text-right font-medium">Amount</th>
+                  <th className="pb-2 pr-4 font-medium">Notes</th>
+                  <th className="pb-2 font-medium">
+                    <span className="sr-only">Change</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {myEntries.map((e) => (
+                  <tr key={`${e.kind}:${e.id}`}>
+                    <td className="py-3 pr-4 text-zinc-500 whitespace-nowrap">{e.date}</td>
+                    <td className="py-3 pr-4 text-zinc-500 whitespace-nowrap">
+                      {e.kind === 'cash_income' ? 'Income' : 'Withdrawal'}
+                    </td>
+                    <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200">{e.detail}</td>
+                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                      {e.kind === 'cash_withdrawal' ? '−' : ''}
+                      {fmt(e.amount)}
+                    </td>
+                    <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[160px] truncate">
+                      {e.notes ?? '—'}
+                    </td>
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                        <EditStatus status={statusFor(e.kind, e.id)} />
+                        <EditEntryDialog
+                          kind={e.kind}
+                          id={e.id}
+                          values={e.values}
+                          pending={pendingFor(e.kind, e.id)}
+                          mode="request"
+                          maxDate={today}
+                        />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
+}
+
+// ── Change requests ────────────────────────────────────────────────────
+type EditRequestStatus = {
+  status: 'pending' | 'approved' | 'rejected' | 'superseded';
+  newValues: CashEditValues;
+  reviewNote: string | null;
+  createdAt: Date;
+  reviewedAt: Date | null;
+};
+
+type EntryEditStatus =
+  | ({ type: 'request' } & EditRequestStatus)
+  | { type: 'admin_edit'; reason: string | null };
+
+const phDateTime = (d: Date) =>
+  d.toLocaleString('en-PH', { timeZone: PH_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' });
+
+const showValue = (field: string, value: string | null) =>
+  value === null ? '—' : field === 'amount' ? fmt(value) : value;
+
+/** "Amount ₱500 → ₱450" per changed field. */
+function ChangeList({
+  kind,
+  before,
+  after,
+}: {
+  kind: CashEditKind;
+  before: CashEditValues;
+  after: CashEditValues;
+}) {
+  return (
+    <ul className="space-y-0.5 text-xs">
+      {diffCashEdit(kind, before, after).map((c) => (
+        <li key={c.field} className="text-zinc-600 dark:text-zinc-400">
+          <span className="text-zinc-500">{CASH_EDIT_FIELD_LABELS[c.field] ?? c.field}: </span>
+          <span className="line-through decoration-zinc-400">{showValue(c.field, c.from)}</span>
+          {' → '}
+          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+            {showValue(c.field, c.to)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Staff-facing status of an entry: their latest request, or a newer admin edit. */
+function EditStatus({ status }: { status: EntryEditStatus | null }) {
+  if (!status) return null;
+  const base = 'rounded-full px-2 py-0.5 text-xs font-medium';
+  if (status.type === 'admin_edit' || status.status === 'superseded') {
+    // Superseded as the latest request also means an admin edited it directly.
+    const reason = status.type === 'admin_edit' ? status.reason : null;
+    return (
+      <span
+        className={`${base} bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400`}
+        title={reason ?? undefined}
+      >
+        Edited by admin{reason ? `: ${reason}` : ''}
+      </span>
+    );
+  }
+  const request = status;
+  if (request.status === 'pending') {
+    return (
+      <span
+        className={`${base} bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400`}
+      >
+        {fmt(request.newValues.amount ?? '0')} waiting for approval
+      </span>
+    );
+  }
+  if (request.status === 'approved') {
+    return (
+      <span
+        className={`${base} bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400`}
+        title={request.reviewNote ?? undefined}
+      >
+        Change approved
+      </span>
+    );
+  }
+  if (request.status === 'rejected') {
+    return (
+      <span
+        className={`${base} bg-red-50 text-red-600 dark:bg-red-950/30 dark:text-red-400`}
+        title={request.reviewNote ?? undefined}
+      >
+        Change rejected{request.reviewNote ? `: ${request.reviewNote}` : ''}
+      </span>
+    );
+  }
+  return null;
 }
 
 // ── Micro-components ───────────────────────────────────────────────────

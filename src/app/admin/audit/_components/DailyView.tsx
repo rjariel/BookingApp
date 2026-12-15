@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
+import { DayCloseForms } from './DayCloseForms';
 import { EodOverride } from './EodOverride';
 import { AutoIcon, flagNote, fmt, fmtExpenses, issueFlag, TONE, toneFor } from './shared';
 
@@ -441,6 +442,8 @@ function DayDetail({
           )}
         </section>
       </div>
+
+      {d.date <= today && <DayCloseForms day={d} isAdmin={isAdmin} onSaved={onSaved} />}
     </div>
   );
 }

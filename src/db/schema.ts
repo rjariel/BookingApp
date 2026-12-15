@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   boolean,
@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -57,6 +58,17 @@ export const stockLedgerType = pgEnum('stock_ledger_type', [
 ]);
 export const cashAdvanceType = pgEnum('cash_advance_type', ['advance', 'repayment']);
 // Which of a booking's two money buckets a payment belongs to.
+export const cashEditEntity = pgEnum('cash_edit_entity', [
+  'cash_report',
+  'cash_income',
+  'cash_withdrawal',
+]);
+export const cashEditStatus = pgEnum('cash_edit_status', [
+  'pending',
+  'approved',
+  'rejected',
+  'superseded',
+]);
 export const paymentBucket = pgEnum('payment_bucket', ['package', 'addons']);
 
 const timestamps = {
@@ -446,6 +458,38 @@ export const cashAdvances = pgTable('cash_advances', {
   notes: text('notes'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// Staff requests to change a Cash Flow entry they already saved (EOD report,
+// income, withdrawal). The entry keeps its saved value until an admin approves;
+// `old_values`/`new_values` hold the editable fields as they were and as asked.
+// Admins edit entries directly (logged), so they never create rows here.
+// At most one pending request per entry: a new one supersedes the old.
+export const cashEditRequests = pgTable(
+  'cash_edit_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    entityType: cashEditEntity('entity_type').notNull(),
+    // Polymorphic (one of three tables), so no FK.
+    entityId: uuid('entity_id').notNull(),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    reason: text('reason').notNull(),
+    oldValues: jsonb('old_values').$type<Record<string, string | null>>().notNull(),
+    newValues: jsonb('new_values').$type<Record<string, string | null>>().notNull(),
+    status: cashEditStatus('status').notNull().default('pending'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewNote: text('review_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('cash_edit_requests_entity_idx').on(t.entityType, t.entityId),
+    uniqueIndex('cash_edit_requests_one_pending_idx')
+      .on(t.entityType, t.entityId)
+      .where(sql`${t.status} = 'pending'`),
+  ],
+);
 
 // ── Auth tokens ───────────────────────────────────────────────────────
 export const passwordResetTokens = pgTable('password_reset_tokens', {

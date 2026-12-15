@@ -54,39 +54,35 @@ export async function submitCashReport(formData: FormData): Promise<ActionResult
     };
   }
 
-  // Check if a report already exists for this staff + date
+  // First save only. A saved report changes through `submitCashEdit` (edit-actions.ts):
+  // staff ask and an admin approves, so the first count is never silently overwritten.
   const [existing] = await db
     .select({ id: cashReports.id })
     .from(cashReports)
     .where(and(eq(cashReports.staffId, actorId), eq(cashReports.date, date)))
     .limit(1);
-
-  let reportId: string;
-
   if (existing) {
-    // Update existing report
-    await db
-      .update(cashReports)
-      .set({ amountReported: String(amountReported), notes: notes ?? null })
-      .where(eq(cashReports.id, existing.id));
-    reportId = existing.id;
-  } else {
-    const [row] = await db
-      .insert(cashReports)
-      .values({
-        date,
-        staffId: actorId,
-        amountReported: String(amountReported),
-        notes: notes ?? null,
-      })
-      .returning({ id: cashReports.id });
-    if (!row) return { ok: false, error: 'Failed to save report.' };
-    reportId = row.id;
+    return {
+      ok: false,
+      error: 'You already submitted this day\'s EOD. Use "Request a change" to correct it.',
+    };
   }
+
+  const [row] = await db
+    .insert(cashReports)
+    .values({
+      date,
+      staffId: actorId,
+      amountReported: String(amountReported),
+      notes: notes ?? null,
+    })
+    .returning({ id: cashReports.id });
+  if (!row) return { ok: false, error: 'Failed to save report.' };
+  const reportId = row.id;
 
   await logActivity({
     actorId,
-    action: existing ? 'update' : 'create',
+    action: 'create',
     entityType: 'cash_report',
     entityId: reportId,
     summary: { date, amountReported },

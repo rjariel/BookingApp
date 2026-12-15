@@ -21,7 +21,8 @@ const TEXT_CHIP = 'gap-2 px-3 font-medium text-zinc-800';
  * Payment method picker: one tap-able chip per method, showing the provider's
  * logo when one is on file (the name stays for screen readers and hover).
  * A radio group, so it posts `name` = mode id like the <select> it replaces.
- * `noneLabel` adds a chip that posts an empty value.
+ * `noneLabel` adds a chip that posts an empty value. Pass `value` + `onChange`
+ * to control the selection from the parent (otherwise it's uncontrolled).
  */
 export function PaymentModeChips({
   name,
@@ -30,6 +31,8 @@ export function PaymentModeChips({
   required,
   noneLabel,
   size = 'md',
+  value,
+  onChange,
 }: {
   name: string;
   modes: PaymentModeOption[];
@@ -37,7 +40,14 @@ export function PaymentModeChips({
   required?: boolean;
   noneLabel?: string;
   size?: 'sm' | 'md';
+  value?: string | null;
+  onChange?: (id: string) => void;
 }) {
+  const controlled = value !== undefined;
+  const checkedProps = (id: string, isDefault: boolean) =>
+    controlled
+      ? { checked: (value ?? '') === id, onChange: () => onChange?.(id) }
+      : { defaultChecked: isDefault };
   const box = SIZE[size];
   const text = size === 'sm' ? 'text-xs' : 'text-sm';
   return (
@@ -48,7 +58,7 @@ export function PaymentModeChips({
             type="radio"
             name={name}
             value=""
-            defaultChecked={!defaultValue}
+            {...checkedProps('', !defaultValue)}
             className="peer sr-only"
           />
           <CheckBadge />
@@ -68,7 +78,7 @@ export function PaymentModeChips({
               name={name}
               value={m.id}
               required={required}
-              defaultChecked={defaultValue === m.id}
+              {...checkedProps(m.id, defaultValue === m.id)}
               className="peer sr-only"
             />
             <CheckBadge />

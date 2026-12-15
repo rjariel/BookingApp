@@ -20,7 +20,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -51,7 +51,7 @@ jobs:
       - name: Skip notice
         if: env.E2E_DATABASE_URL == ''
         run: echo "::notice::E2E skipped — set the E2E_DATABASE_URL, TEST_ADMIN_EMAIL and TEST_ADMIN_PASSWORD repo secrets to enable it."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.E2E_DATABASE_URL != ''
       - uses: actions/setup-node@v4
         if: env.E2E_DATABASE_URL != ''

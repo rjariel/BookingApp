@@ -99,6 +99,7 @@ function CheckBadge() {
       className="absolute -top-1.5 -right-1.5 hidden size-4 items-center justify-center rounded-full bg-yellow-300 text-black ring-2 ring-white peer-checked:flex dark:ring-zinc-950"
     >
       <svg
+        aria-hidden="true"
         viewBox="0 0 12 12"
         className="size-2.5"
         fill="none"

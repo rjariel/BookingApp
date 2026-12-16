@@ -169,7 +169,7 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
       .select({ date: expenses.spentOn, amount: expenses.amount })
       .from(expenses)
       .where(gte(expenses.spentOn, phDateStr(sixtyDaysAgo))),
-    // 3. All staff EOD reports (latest 200) with staff name
+    // 3. Staff EOD reports for the chosen dates, with staff name
     db
       .select({
         id: cashReports.id,
@@ -182,8 +182,8 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
       })
       .from(cashReports)
       .innerJoin(users, eq(cashReports.staffId, users.id))
-      .orderBy(desc(cashReports.date), desc(cashReports.createdAt))
-      .limit(200),
+      .where(and(gte(cashReports.date, from), lte(cashReports.date, to)))
+      .orderBy(desc(cashReports.date), desc(cashReports.createdAt)),
     // 4. Manually logged income per date (to compute "expected" per EOD report)
     db
       .select({
@@ -279,16 +279,6 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
     })
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const dailyBreakdownTotals = dailyBreakdown.reduce(
-    (acc, row) => ({
-      cash: acc.cash + row.cash,
-      total: acc.total + row.total,
-      expenses: acc.expenses + row.expenses,
-      reported: acc.reported + (row.reported ?? 0),
-    }),
-    { cash: 0, total: 0, expenses: 0, reported: 0 },
-  );
-
   const revenueByDate = new Map(dailyRevenue.map((r) => [r.date, parseFloat(r.total)]));
 
   const advanceBalances = new Map<string, { name: string; advanced: number; repaid: number }>();
@@ -307,159 +297,129 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
     .map((b) => ({ ...b, outstanding: b.advanced - b.repaid }))
     .sort((a, b) => b.outstanding - a.outstanding);
 
+  const inRange = (date: string) => date >= from && date <= to;
+  const rangeDays = dailyBreakdown.filter((row) => inRange(row.date));
+  const rangeDayTotals = rangeDays.reduce(
+    (acc, row) => ({
+      cash: acc.cash + row.cash,
+      total: acc.total + row.total,
+      expenses: acc.expenses + row.expenses,
+      reported: acc.reported + (row.reported ?? 0),
+    }),
+    { cash: 0, total: 0, expenses: 0, reported: 0 },
+  );
+  const outstandingAdvances = advanceBalanceRows.reduce(
+    (sum, b) => sum + Math.max(0, b.outstanding),
+    0,
+  );
+  const since = openingBalanceDate ? ` since ${openingBalanceDate}` : '';
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
       <RangeSummary from={from} to={to} totals={rangeTotals} />
 
-      {/* Cash in the studio, all time since the opening count */}
-      <div>
-        <h2 className="mb-3 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-          Cash in the studio
-        </h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Card label="Cash in studio" value={fmt(studioBalance)} highlight />
-          <Card
-            label={
-              openingBalanceDate ? `Collected (since ${openingBalanceDate})` : 'Total collected'
-            }
-            value={fmt(totalIn)}
-          />
-          <Card
-            label={openingBalanceDate ? `Expenses (since ${openingBalanceDate})` : 'Total expenses'}
-            value={`−${fmt(totalExpenses)}`}
-            dim
-          />
-          <Card
-            label={
-              openingBalanceDate ? `Withdrawn (since ${openingBalanceDate})` : 'Total withdrawn'
-            }
-            value={`−${fmt(totalWithdrawn)}`}
-            dim
-          />
-        </div>
-        <div className="mt-2">
+      {/* Cash in the studio (all time since the opening count) + today, one strip */}
+      <div className="flex flex-wrap items-stretch gap-x-6 gap-y-3 rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
+        <div className="pr-6 sm:border-r sm:border-zinc-200 sm:dark:border-zinc-800">
+          <p className="text-zinc-500">Cash in studio</p>
+          <p className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+            {fmt(studioBalance)}
+          </p>
           <OpeningBalanceForm currentAmount={openingBalanceRaw} currentDate={openingBalanceDate} />
         </div>
-      </div>
-
-      {/* Today strip */}
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/50">
-        <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide mb-3">
-          Today — {today}
-        </p>
-        <div className="flex flex-wrap gap-8">
-          <Stat label="Collected (reported)" value={fmt(todayIn)} />
+        <Stat label={`Collected${since}`} value={fmt(totalIn)} />
+        <Stat label={`Expenses${since}`} value={`−${fmt(totalExpenses)}`} />
+        <Stat label={`Withdrawn${since}`} value={`−${fmt(totalWithdrawn)}`} />
+        <div className="flex flex-wrap gap-x-6 gap-y-3 sm:ml-auto sm:border-l sm:border-zinc-200 sm:pl-6 sm:dark:border-zinc-800">
+          <Stat label={`Today (${today}) collected`} value={fmt(todayIn)} />
           <Stat
             label={
               <>
-                <AutoIcon /> Booking income (auto)
+                <AutoIcon /> Booking income
               </>
             }
             value={fmt(todayBookingIncome)}
+            note={
+              Math.abs(bookingIncomeVariance) < 0.01
+                ? '✓ matches reported'
+                : `differs by ${bookingIncomeVariance > 0 ? '' : '−'}${fmt(Math.abs(bookingIncomeVariance))}`
+            }
           />
           <Stat label="Expenses" value={fmt(todayOut)} />
           <Stat label="Net" value={fmt(todayNet)} bold />
         </div>
-        <p className="mt-3 text-xs text-zinc-500">
-          Booking income is computed automatically from today's bookings and advance bookings paid
-          today (packages + add-ons) — an independent check against the manually reported total.{' '}
-          {Math.abs(bookingIncomeVariance) < 0.01 ? (
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">
-              ✓ matches reported income
-            </span>
-          ) : (
-            <>
-              Differs by{' '}
-              <span className="font-medium">
-                {bookingIncomeVariance > 0 ? '' : '−'}
-                {fmt(Math.abs(bookingIncomeVariance))}
-              </span>{' '}
-              from what was reported.
-            </>
-          )}
-        </p>
       </div>
 
       {/* Daily booking income — cash vs. total, system-computed */}
-      <section>
-        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
-          Daily booking income — cash vs. total
-        </h2>
-        <p className="mb-1 text-xs text-zinc-500">
-          Bucketed by the date each payment was taken. Last 60 days. "Expenses" is that day's
-          recorded expenses (from the Expenses module). "Reported EOD" is the sum of staff cash
-          counts submitted for that date; notes are pulled from those same reports.
+      <details open className="group">
+        <summary className={SUMMARY}>
+          Daily income vs. EOD
+          <span className="font-normal text-zinc-500">
+            {rangeDays.length} day{rangeDays.length === 1 ? '' : 's'}
+          </span>
+        </summary>
+        <p className="mb-2 flex items-center gap-1 text-xs text-zinc-500">
+          By the day each payment was taken. <AutoIcon /> = from booking data. Reported EOD = staff
+          cash counts for that day.
         </p>
-        <p className="mb-3 flex items-center gap-1.5 text-xs text-zinc-500">
-          <AutoIcon /> = calculated automatically from booking data, not typed in by staff.
-        </p>
-        {dailyBreakdown.length === 0 ? (
-          <p className="text-sm text-zinc-400">No booking income in the last 60 days.</p>
+        {rangeDays.length === 0 ? (
+          <p className="text-sm text-zinc-400">No income, expenses or EOD in these dates.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
-                  <th className="pb-2 pr-4 font-medium">Date</th>
-                  <th className="pb-2 pr-4 text-right font-medium">
+                <tr className={THEAD}>
+                  <th className={TH}>Date</th>
+                  <th className={`${TH} text-right`}>
                     <span className="inline-flex items-center gap-1">
-                      <AutoIcon /> Paid in cash (studio)
+                      <AutoIcon /> Cash
                     </span>
                   </th>
-                  <th className="pb-2 pr-4 text-right font-medium">
+                  <th className={`${TH} text-right`}>
                     <span className="inline-flex items-center gap-1">
-                      <AutoIcon /> Total for the day
+                      <AutoIcon /> Total
                     </span>
                   </th>
-                  <th className="pb-2 pr-4 text-right font-medium">Expenses</th>
-                  <th className="pb-2 pr-4 text-right font-medium">Reported EOD</th>
-                  <th className="pb-2 font-medium">Notes</th>
+                  <th className={`${TH} text-right`}>Expenses</th>
+                  <th className={`${TH} text-right`}>Reported EOD</th>
+                  <th className={TH}>Notes</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {dailyBreakdown.map((row) => (
+                {rangeDays.map((row) => (
                   <tr key={row.date}>
-                    <td className="py-3 pr-4 text-zinc-500 whitespace-nowrap">{row.date}</td>
-                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {fmt(row.cash)}
+                    <td className={`${TD} text-zinc-500`}>{row.date}</td>
+                    <td className={`${TD} text-right tabular-nums`}>{fmt(row.cash)}</td>
+                    <td className={`${TD} text-right tabular-nums`}>{fmt(row.total)}</td>
+                    <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                      {row.expenses > 0 ? `−${fmt(row.expenses)}` : '—'}
                     </td>
-                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {fmt(row.total)}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {row.expenses > 0 ? `−${fmt(row.expenses)}` : fmt(0)}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                    <td className={`${TD} text-right tabular-nums`}>
                       {row.reported !== null ? (
                         fmt(row.reported)
                       ) : (
-                        <span className="text-zinc-400 text-xs font-normal">not submitted</span>
+                        <span className="text-xs text-zinc-400">not submitted</span>
                       )}
                     </td>
-                    <td className="py-3 text-zinc-400 text-xs max-w-[240px] truncate">
+                    <td
+                      className={`${TD} max-w-[220px] truncate text-xs text-zinc-400`}
+                      title={row.notes || undefined}
+                    >
                       {row.notes || '—'}
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t border-zinc-200 dark:border-zinc-800">
-                  <td className="py-3 pr-4 font-semibold text-zinc-900 dark:text-zinc-100">
-                    Total ({dailyBreakdown.length} day{dailyBreakdown.length === 1 ? '' : 's'})
+                <tr className="border-t border-zinc-200 font-semibold dark:border-zinc-800">
+                  <td className={TD}>Total</td>
+                  <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.cash)}</td>
+                  <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.total)}</td>
+                  <td className={`${TD} text-right tabular-nums`}>
+                    {rangeDayTotals.expenses > 0 ? `−${fmt(rangeDayTotals.expenses)}` : '—'}
                   </td>
-                  <td className="py-3 pr-4 text-right font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                    {fmt(dailyBreakdownTotals.cash)}
-                  </td>
-                  <td className="py-3 pr-4 text-right font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                    {fmt(dailyBreakdownTotals.total)}
-                  </td>
-                  <td className="py-3 pr-4 text-right font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                    {dailyBreakdownTotals.expenses > 0
-                      ? `−${fmt(dailyBreakdownTotals.expenses)}`
-                      : fmt(0)}
-                  </td>
-                  <td className="py-3 pr-4 text-right font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                    {fmt(dailyBreakdownTotals.reported)}
+                  <td className={`${TD} text-right tabular-nums`}>
+                    {fmt(rangeDayTotals.reported)}
                   </td>
                   <td />
                 </tr>
@@ -467,27 +427,28 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
             </table>
           </div>
         )}
-      </section>
+      </details>
 
-      {/* Staff EOD reports */}
-      <section>
-        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
+      {/* Staff EOD reports, for the chosen dates */}
+      <details className="group">
+        <summary className={SUMMARY}>
           Staff EOD reports
-        </h2>
+          <span className="font-normal text-zinc-500">{reports.length}</span>
+        </summary>
         {reports.length === 0 ? (
-          <p className="text-sm text-zinc-400">No reports submitted yet.</p>
+          <p className="text-sm text-zinc-400">No reports in these dates.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
-                  <th className="pb-2 font-medium">Date</th>
-                  <th className="pb-2 font-medium">Staff</th>
-                  <th className="pb-2 text-right font-medium">Expected</th>
-                  <th className="pb-2 text-right font-medium">Reported</th>
-                  <th className="pb-2 text-center font-medium">Variance</th>
-                  <th className="pb-2 font-medium">Notes</th>
-                  <th className="pb-2 font-medium">
+                <tr className={THEAD}>
+                  <th className={TH}>Date</th>
+                  <th className={TH}>Staff</th>
+                  <th className={`${TH} text-right`}>Expected</th>
+                  <th className={`${TH} text-right`}>Reported</th>
+                  <th className={`${TH} text-center`}>Variance</th>
+                  <th className={TH}>Notes</th>
+                  <th className={TH}>
                     <span className="sr-only">Edit</span>
                   </th>
                 </tr>
@@ -496,24 +457,22 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                 {reports.map((r) => {
                   const expected = revenueByDate.get(r.date) ?? 0;
                   const reported = parseFloat(r.amountReported);
-                  const variance = reported - expected;
                   return (
                     <tr key={r.id}>
-                      <td className="py-3 pr-4 text-zinc-500 whitespace-nowrap">{r.date}</td>
-                      <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200">
-                        {r.staffName ?? r.staffEmail ?? '—'}
-                      </td>
-                      <td className="py-3 pr-4 text-right text-zinc-500 whitespace-nowrap">
+                      <td className={`${TD} text-zinc-500`}>{r.date}</td>
+                      <td className={TD}>{r.staffName ?? r.staffEmail ?? '—'}</td>
+                      <td className={`${TD} text-right tabular-nums text-zinc-500`}>
                         {fmt(expected)}
                       </td>
-                      <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                        {fmt(reported)}
-                      </td>
-                      <td className="py-3 pr-4 text-center">{varianceBadge(variance)}</td>
-                      <td className="py-3 pr-4 text-zinc-400 text-xs max-w-[200px] truncate">
+                      <td className={`${TD} text-right tabular-nums`}>{fmt(reported)}</td>
+                      <td className={`${TD} text-center`}>{varianceBadge(reported - expected)}</td>
+                      <td
+                        className={`${TD} max-w-[200px] truncate text-xs text-zinc-400`}
+                        title={r.notes ?? undefined}
+                      >
                         {r.notes ?? '—'}
                       </td>
-                      <td className="py-3 text-right">
+                      <td className={`${TD} text-right`}>
                         <EditEntryDialog
                           kind="cash_report"
                           id={r.id}
@@ -523,6 +482,7 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                             notes: r.notes,
                           }}
                           maxDate={today}
+                          direct
                         />
                       </td>
                     </tr>
@@ -532,111 +492,113 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
             </table>
           </div>
         )}
-      </section>
+      </details>
 
-      {/* Staff cash advances */}
-      <section>
-        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+      {/* Staff cash advances (all time) */}
+      <details className="group">
+        <summary className={SUMMARY}>
           Staff cash advances
-        </h2>
+          <span className="font-normal text-zinc-500">
+            {outstandingAdvances > 0.01
+              ? `${fmt(outstandingAdvances)} outstanding`
+              : 'nothing outstanding'}
+          </span>
+        </summary>
         <p className="mb-3 text-xs text-zinc-500">
-          Loans given to staff and their repayments. Outstanding = advanced − repaid, all-time.
-          Admin only for now.
+          Loans to staff and repayments. Outstanding = advanced − repaid, all time.
         </p>
-
-        {advanceBalanceRows.length > 0 && (
-          <div className="mb-6 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
-                  <th className="pb-2 pr-4 font-medium">Staff</th>
-                  <th className="pb-2 pr-4 text-right font-medium">Advanced</th>
-                  <th className="pb-2 pr-4 text-right font-medium">Repaid</th>
-                  <th className="pb-2 text-right font-medium">Outstanding</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {advanceBalanceRows.map((b) => (
-                  <tr key={b.name}>
-                    <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200">{b.name}</td>
-                    <td className="py-3 pr-4 text-right text-zinc-500 whitespace-nowrap">
-                      {fmt(b.advanced)}
-                    </td>
-                    <td className="py-3 pr-4 text-right text-zinc-500 whitespace-nowrap">
-                      {fmt(b.repaid)}
-                    </td>
-                    <td
-                      className={`py-3 text-right font-semibold whitespace-nowrap ${
-                        b.outstanding > 0.01
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
-                    >
-                      {fmt(b.outstanding)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        <div className="mb-6 max-w-md">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
           <CashAdvanceForm defaultDate={today} staffOptions={activeStaff} />
-        </div>
-
-        {advanceRows.length === 0 ? (
-          <p className="text-sm text-zinc-400">No cash advances recorded.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
-                  <th className="pb-2 pr-4 font-medium">Date</th>
-                  <th className="pb-2 pr-4 font-medium">Staff</th>
-                  <th className="pb-2 pr-4 font-medium">Type</th>
-                  <th className="pb-2 pr-4 text-right font-medium">Amount</th>
-                  <th className="pb-2 pr-4 font-medium">Reason</th>
-                  <th className="pb-2 font-medium">Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {advanceRows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="py-3 pr-4 text-zinc-500 whitespace-nowrap">{row.date}</td>
-                    <td className="py-3 pr-4 text-zinc-800 dark:text-zinc-200">
-                      {row.staffName ?? row.staffEmail ?? '—'}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          row.type === 'advance'
-                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'
-                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
+          <div className="space-y-4">
+            {advanceBalanceRows.length > 0 && (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className={THEAD}>
+                    <th className={TH}>Staff</th>
+                    <th className={`${TH} text-right`}>Advanced</th>
+                    <th className={`${TH} text-right`}>Repaid</th>
+                    <th className={`${TH} text-right`}>Outstanding</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {advanceBalanceRows.map((b) => (
+                    <tr key={b.name}>
+                      <td className={TD}>{b.name}</td>
+                      <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                        {fmt(b.advanced)}
+                      </td>
+                      <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                        {fmt(b.repaid)}
+                      </td>
+                      <td
+                        className={`${TD} text-right font-semibold tabular-nums ${
+                          b.outstanding > 0.01
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
                         }`}
                       >
-                        {row.type === 'advance' ? 'Advance' : 'Repayment'}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 text-right font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {fmt(row.amount)}
-                    </td>
-                    <td className="py-3 pr-4 text-zinc-500 text-xs max-w-[160px] truncate">
-                      {row.reason ?? '—'}
-                    </td>
-                    <td className="py-3 text-zinc-400 text-xs max-w-[160px] truncate">
-                      {row.notes ?? '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {fmt(b.outstanding)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {advanceRows.length === 0 ? (
+              <p className="text-sm text-zinc-400">No cash advances recorded.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className={THEAD}>
+                      <th className={TH}>Date</th>
+                      <th className={TH}>Staff</th>
+                      <th className={TH}>Type</th>
+                      <th className={`${TH} text-right`}>Amount</th>
+                      <th className={TH}>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {advanceRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className={`${TD} text-zinc-500`}>{row.date}</td>
+                        <td className={TD}>{row.staffName ?? row.staffEmail ?? '—'}</td>
+                        <td className={TD}>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                              row.type === 'advance'
+                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'
+                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
+                            }`}
+                          >
+                            {row.type === 'advance' ? 'Advance' : 'Repayment'}
+                          </span>
+                        </td>
+                        <td className={`${TD} text-right tabular-nums`}>{fmt(row.amount)}</td>
+                        <td
+                          className={`${TD} max-w-[200px] truncate text-xs text-zinc-500`}
+                          title={[row.reason, row.notes].filter(Boolean).join(' · ') || undefined}
+                        >
+                          {[row.reason, row.notes].filter(Boolean).join(' · ') || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )}
-      </section>
+        </div>
+      </details>
     </div>
   );
 }
+
+const SUMMARY =
+  'mb-2 flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-zinc-800 select-none dark:text-zinc-200 [&::-webkit-details-marker]:hidden before:inline-block before:w-3 before:text-zinc-400 before:content-["▸"] group-open:before:content-["▾"]';
+const THEAD = 'border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800';
+const TH = 'pb-1.5 pr-3 font-medium';
+const TD = 'whitespace-nowrap py-1.5 pr-3 text-zinc-800 dark:text-zinc-200';
 
 // ── Staff View ─────────────────────────────────────────────────────────
 async function StaffView({
@@ -1079,56 +1041,26 @@ function EditStatus({ status }: { status: EntryEditStatus | null }) {
 }
 
 // ── Micro-components ───────────────────────────────────────────────────
-function Card({
+function Stat({
   label,
   value,
-  highlight,
-  dim,
+  bold,
+  note,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
-  highlight?: boolean;
-  dim?: boolean;
+  bold?: boolean;
+  note?: string;
 }) {
   return (
-    <div
-      className={`rounded-lg border px-4 py-4 ${
-        highlight
-          ? 'border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100'
-          : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
-      }`}
-    >
-      <p
-        className={`text-xs font-medium mb-1 ${
-          highlight ? 'text-zinc-400 dark:text-zinc-600' : 'text-zinc-500'
-        }`}
-      >
-        {label}
-      </p>
-      <p
-        className={`text-lg font-semibold tabular-nums ${
-          highlight
-            ? 'text-white dark:text-zinc-900'
-            : dim
-              ? 'text-zinc-400 dark:text-zinc-500'
-              : 'text-zinc-900 dark:text-zinc-100'
-        }`}
-      >
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function Stat({ label, value, bold }: { label: ReactNode; value: string; bold?: boolean }) {
-  return (
     <div>
-      <p className="flex items-center gap-1 text-xs text-zinc-500 mb-0.5">{label}</p>
+      <p className="mb-0.5 flex items-center gap-1 text-xs text-zinc-500">{label}</p>
       <p
-        className={`text-sm ${bold ? 'font-semibold text-zinc-900 dark:text-zinc-100' : 'text-zinc-600 dark:text-zinc-400'}`}
+        className={`text-sm tabular-nums ${bold ? 'font-semibold text-zinc-900 dark:text-zinc-100' : 'text-zinc-700 dark:text-zinc-300'}`}
       >
         {value}
       </p>
+      {note && <p className="text-[11px] text-zinc-500">{note}</p>}
     </div>
   );
 }
@@ -1222,56 +1154,34 @@ function RangeSummary({ from, to, totals }: { from: string; to: string; totals: 
     },
   ];
   return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-          {from} to {to}
-        </h2>
-        <form method="get" className="flex flex-wrap items-end gap-2 text-xs">
-          <input type="hidden" name="tab" value="overview" />
-          <label className="flex flex-col gap-0.5 text-zinc-500">
-            From
-            <input
-              type="date"
-              name="from"
-              defaultValue={from}
-              className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5 text-zinc-500">
-            To
-            <input
-              type="date"
-              name="to"
-              defaultValue={to}
-              className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-            />
-          </label>
-          <button
-            type="submit"
-            className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            Apply
-          </button>
-        </form>
-      </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <section className="space-y-2">
+      <form method="get" className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <input type="hidden" name="tab" value="overview" />
+        <input type="date" name="from" defaultValue={from} aria-label="From" className={DATE} />
+        <span>to</span>
+        <input type="date" name="to" defaultValue={to} aria-label="To" className={DATE} />
+        <button
+          type="submit"
+          className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >
+          Apply
+        </button>
+        <span className="ml-1">Saved records only: pending staff changes don't count yet.</span>
+      </form>
+      <dl className="grid grid-cols-2 divide-zinc-200 rounded-lg border border-zinc-200 sm:grid-cols-5 sm:divide-x dark:divide-zinc-800 dark:border-zinc-800">
         {cards.map((c) => (
-          <div
-            key={c.label}
-            className="rounded-lg border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900"
-          >
-            <p className="text-xs font-medium text-zinc-500">{c.label}</p>
-            <p className={`mt-1 text-lg font-semibold tabular-nums ${RANGE_TONE[c.tone]}`}>
+          <div key={c.label} className="px-3 py-2" title={c.note}>
+            <dt className="text-xs text-zinc-500">{c.label}</dt>
+            <dd className={`text-base font-semibold tabular-nums ${RANGE_TONE[c.tone]}`}>
               {c.value}
-            </p>
-            <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">{c.note}</p>
+            </dd>
+            <dd className="truncate text-[11px] text-zinc-500">{c.note}</dd>
           </div>
         ))}
-      </div>
-      <p className="mt-2 text-xs text-zinc-500">
-        Saved records only. Changes waiting for approval don't count until an admin approves them.
-      </p>
+      </dl>
     </section>
   );
 }
+
+const DATE =
+  'rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';

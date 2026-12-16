@@ -28,10 +28,11 @@ import { requireModule } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 import type { ActionResult } from './actions';
 
-// A saved Finance entry (EOD, cash in, withdrawal, expense) changes only through
-// a request that an admin approves or rejects; admins request too, and nobody
-// approves their own. Until then the entry keeps its saved value everywhere
-// (totals, Audit, reports). Every request and decision is in the activity log.
+// A saved Finance entry (EOD, cash in, withdrawal, expense): an admin's edit
+// applies at once (reason required, logged `admin_edit` with before/after).
+// Staff send a request that an admin approves or rejects; until then the entry
+// keeps its saved value everywhere (totals, Audit, reports). Every edit,
+// request and decision is in the activity log.
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -198,10 +199,10 @@ function revalidate() {
   revalidatePath('/admin');
 }
 
-// ── Request a change (staff and admins alike) ──────────────────────────
+// ── Change an entry: admins save directly, staff request ───────────────
 export async function submitCashEdit(
   formData: FormData,
-): Promise<ActionResult<{ status: 'requested' }>> {
+): Promise<ActionResult<{ status: 'saved' | 'requested' }>> {
   const head = editSchema.safeParse({
     kind: formData.get('kind'),
     id: formData.get('id'),
@@ -255,6 +256,33 @@ export async function submitCashEdit(
         error: 'Pick a non-inventory category. Log a new expense for an inventory purchase.',
       };
     }
+  }
+
+  if (isAdmin) {
+    await db.transaction(async (tx) => {
+      await applyValues(tx, kind, id, values);
+      // The admin's own waiting request is replaced by this edit. Someone else's
+      // stays in Approvals; approving it is refused as stale, since the entry changed.
+      await tx
+        .update(cashEditRequests)
+        .set({ status: 'superseded' })
+        .where(and(pendingFor(kind, id), eq(cashEditRequests.requestedBy, actorId)));
+    });
+    await logActivity({
+      actorId,
+      action: 'admin_edit',
+      entityType: kind,
+      entityId: id,
+      summary: {
+        date: entry.date,
+        changes,
+        oldValues: entry.values,
+        newValues: values,
+        reason: changeReason,
+      },
+    });
+    revalidate();
+    return { ok: true, data: { status: 'saved' } };
   }
 
   // One pending request per entry. Your own waiting request is replaced by the
@@ -349,11 +377,6 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       .for('update')
       .limit(1);
     if (!request) return null;
-    // Rejecting your own request just withdraws it; approving it is never allowed.
-    if (decision === 'approve' && request.requestedBy === actorId) {
-      return { request, entry: null, outcome: 'own' as const };
-    }
-
     const review = { reviewedBy: actorId, reviewedAt: new Date(), reviewNote: note ?? null };
     const entry = await loadEntry(tx, request.entityType, request.entityId);
     if (decision === 'approve') {
@@ -379,9 +402,6 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
   });
 
   if (!result) return { ok: false, error: 'This request was already handled.' };
-  if (result.outcome === 'own') {
-    return { ok: false, error: "You can't approve your own request. Another admin has to." };
-  }
   if (result.outcome === 'missing') return { ok: false, error: 'That entry no longer exists.' };
   if (result.outcome === 'stale') {
     return {

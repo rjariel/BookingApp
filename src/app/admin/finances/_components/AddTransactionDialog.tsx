@@ -223,7 +223,7 @@ export default function AddTransactionDialog({
                     minimumFractionDigits: 2,
                   })}
                   ). To correct it, use <span className="font-medium">Edit</span> on it in
-                  Transactions: an admin approves the change.
+                  Transactions.
                 </p>
               ) : (
                 <div className="space-y-2">

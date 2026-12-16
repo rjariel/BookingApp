@@ -254,6 +254,7 @@ export default async function Transactions({
                             maxDate={today}
                             options={{ expenseTypes: typeOptions, paymentModes }}
                             categoryLocked={t.categoryLocked}
+                            direct={viewer.isAdmin}
                           />
                         )}
                       </span>

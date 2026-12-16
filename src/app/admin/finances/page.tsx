@@ -120,11 +120,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
   };
 
   return (
-    <div className="space-y-6 px-4 py-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+    <div className="space-y-4 px-4 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Finance</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="text-sm text-zinc-500">
             {isAdmin
               ? 'Income, expenses, cash and approvals in one place.'
               : 'Your cash log, transactions and change requests.'}

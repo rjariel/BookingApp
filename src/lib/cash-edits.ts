@@ -1,7 +1,7 @@
 /**
  * Change requests on saved Finance entries (EOD report, cash in, withdrawal,
- * expense). Once an entry is saved, every change, an admin's included, is a
- * request that another admin approves. Pure helpers only: the DB work lives in
+ * expense). Once an entry is saved, a staff change is a request that an admin
+ * approves; an admin's edit applies directly. Pure helpers only: the DB work lives in
  * `src/app/admin/cashflow/edit-actions.ts`.
  */
 

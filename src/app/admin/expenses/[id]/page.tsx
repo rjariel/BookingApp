@@ -85,7 +85,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
       .limit(1),
   ]);
 
-  // Admins, or whoever logged it, can ask for a change; another admin approves.
+  // Admins edit directly; whoever logged it can ask for a change, an admin approves.
   const canEdit = isAdmin || row.recordedBy === viewerId;
   const pending = latestRequest?.status === 'pending';
   const typeOptions = types.filter(
@@ -111,6 +111,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Expense detail</h1>
         {canEdit && (
           <EditEntryDialog
+            direct={isAdmin}
             kind="expense"
             id={row.id}
             values={{

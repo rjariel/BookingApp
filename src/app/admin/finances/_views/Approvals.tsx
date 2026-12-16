@@ -43,6 +43,7 @@ const STATUS_TEXT: Record<string, string> = {
 /** Where to see the whole entry: an expense has its own page; the rest are in Transactions. */
 function entryHref(kind: CashEditKind, id: string, date: string | null) {
   if (kind === 'expense') return `/admin/expenses/${id}`;
+  if (kind === 'booking_payment') return `/admin/bookings/${id}`;
   const type = kind === 'cash_report' ? 'eod' : kind === 'cash_income' ? 'cash_in' : 'withdrawal';
   const d = date ?? '';
   return `/admin/finances?tab=transactions&type=${type}&from=${d}&to=${d}`;
@@ -99,7 +100,9 @@ function SavedEntry({
   options: EditOptions;
 }) {
   const fields =
-    kind === 'cash_report' ? ['date', ...CASH_EDIT_FIELDS[kind]] : CASH_EDIT_FIELDS[kind];
+    kind === 'cash_report' || kind === 'booking_payment'
+      ? ['date', ...CASH_EDIT_FIELDS[kind]]
+      : CASH_EDIT_FIELDS[kind];
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
       {fields.map((f) => (
@@ -116,7 +119,8 @@ function SavedEntry({
 
 /**
  * Finance → Approvals. Admins: every change waiting for a decision (approve
- * or reject, their own included), then recent decisions. Staff: their own
+ * or reject; their own can only be withdrawn, another admin approves it),
+ * then recent decisions. Staff: their own
  * requests and what was decided.
  */
 export default async function Approvals({
@@ -188,7 +192,7 @@ export default async function Approvals({
         </h2>
         <p className="mb-3 text-xs text-zinc-500">
           {isAdmin
-            ? 'Approve or reject. Saved values stay in every total until approved.'
+            ? 'Approve or reject. Saved values stay in every total until approved. Nobody approves their own request.'
             : 'Your requested changes. The saved values stay until an admin approves.'}
         </p>
         {pending.length === 0 ? (
@@ -209,6 +213,7 @@ export default async function Approvals({
                       <p className="text-sm">
                         <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                           {CASH_EDIT_KIND_LABELS[r.entityType]}
+                          {entry?.label ? ` · ${entry.label}` : ''}
                         </span>{' '}
                         <span className="text-zinc-500">
                           · {r.oldValues.date ?? '—'} ·{' '}
@@ -265,7 +270,7 @@ export default async function Approvals({
                       )}
                     </div>
                     {isAdmin ? (
-                      <ReviewEditButtons requestId={r.id} stale={stale} />
+                      <ReviewEditButtons requestId={r.id} stale={stale} own={own} />
                     ) : (
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL.pending}`}

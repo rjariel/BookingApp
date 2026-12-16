@@ -1,23 +1,33 @@
 'use client';
 
 import { format, parseISO } from 'date-fns';
-import { type AuditDayStatus, auditDayStatus } from '@/lib/audit';
+import { CLOSING_TONE } from '@/app/admin/finances/_components/DailyClosing';
+import type { CalendarClosingDay } from '@/app/admin/finances/closing-actions';
+import { auditDayStatus } from '@/lib/audit';
+import { type CalendarClosingStatus, CLOSING_STATUS_LABELS } from '@/lib/daily-closing';
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
 import { DayDrawer } from './DayDrawer';
 import { isLive, LiveBadge } from './DayParts';
-import { fmt, fmtSigned, STATUS_META, statusClasses, UI } from './shared';
+import { fmt, fmtSigned, UI } from './shared';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/** Monthly calendar: a status per day; clicking a day opens its audit in a side drawer. */
+/**
+ * Monthly calendar: each day's Daily Closing status (green approved, orange
+ * needs admin review, grey not submitted, red dashed blocked); clicking a day
+ * opens its audit and closing in a side drawer.
+ */
 export function DailyView({
   calendar,
+  closings,
   selectedDate,
   onSelect,
   isAdmin,
   onSaved,
 }: {
   calendar: MonthlyAuditCalendar;
+  /** Daily Closing status per day ("YYYY-MM-DD"); missing = still loading. */
+  closings: Record<string, CalendarClosingDay>;
   selectedDate: string | null;
   onSelect: (date: string | null) => void;
   /** Expected drawer cash and variance amounts are admin-only; staff count the drawer blind. */
@@ -33,7 +43,7 @@ export function DailyView({
 
   return (
     <>
-      <MonthSummary days={days} today={calendar.today} />
+      <MonthSummary days={days} closings={closings} />
 
       <div className="overflow-x-auto">
         <div className="min-w-[640px]">
@@ -55,6 +65,7 @@ export function DailyView({
                     <DayCell
                       key={d.date}
                       day={d}
+                      closing={closings[d.date]}
                       today={calendar.today}
                       isAdmin={isAdmin}
                       onSelect={() => onSelect(d.date)}
@@ -87,35 +98,41 @@ export function DailyView({
   );
 }
 
-/** Balanced / discrepancy / missing-EOD counts for the month, from the day statuses. */
-function MonthSummary({ days, today }: { days: AuditDay[]; today: string }) {
-  const counts = { ok: 0, flagged: 0, missing: 0 };
+const SUMMARY: { status: CalendarClosingStatus; label: string }[] = [
+  { status: 'approved', label: 'Approved' },
+  { status: 'needs_review', label: 'Needs admin review' },
+  { status: 'not_submitted', label: 'Not submitted' },
+  { status: 'blocked', label: 'Blocked' },
+];
+
+/** Daily Closing counts for the month's days (sent back counts as needing review). */
+function MonthSummary({
+  days,
+  closings,
+}: {
+  days: AuditDay[];
+  closings: Record<string, CalendarClosingDay>;
+}) {
+  const counts: Record<string, number> = {};
   for (const d of days) {
-    const s = auditDayStatus(d, today);
-    if (s === 'ok' || s === 'flagged' || s === 'missing') counts[s] += 1;
+    const raw = closings[d.date]?.status;
+    const s = raw === 'rejected' ? 'needs_review' : raw;
+    if (s) counts[s] = (counts[s] ?? 0) + 1;
   }
-  const items: { status: AuditDayStatus; label: string; count: number }[] = [
-    { status: 'ok', label: 'Balanced days', count: counts.ok },
-    { status: 'flagged', label: 'Discrepancies', count: counts.flagged },
-    { status: 'missing', label: 'Missing EOD', count: counts.missing },
-  ];
   return (
-    <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
-      {items.map((i) => {
-        const c = statusClasses(i.status);
+    <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      {SUMMARY.map((i) => {
+        const n = counts[i.status] ?? 0;
         return (
           <div key={i.status} className={`${UI.card} px-3 py-2.5 sm:px-4`}>
             <p className={`flex items-center gap-1.5 text-xs ${UI.muted}`}>
-              <span className={`size-2 rounded-full ${c.dot}`} aria-hidden="true" />
+              <span
+                className={`size-2 rounded-full ${CLOSING_TONE[i.status].dot}`}
+                aria-hidden="true"
+              />
               {i.label}
             </p>
-            <p
-              className={`mt-0.5 text-xl font-semibold tabular-nums ${
-                i.count > 0 && i.status !== 'ok' ? c.text : UI.heading
-              }`}
-            >
-              {i.count}
-            </p>
+            <p className={`mt-0.5 text-xl font-semibold tabular-nums ${UI.heading}`}>{n}</p>
           </div>
         );
       })}
@@ -125,41 +142,48 @@ function MonthSummary({ days, today }: { days: AuditDay[]; today: string }) {
 
 function DayCell({
   day: d,
+  closing,
   today,
   isAdmin,
   onSelect,
 }: {
   day: AuditDay;
+  closing: CalendarClosingDay | undefined;
   today: string;
   isAdmin: boolean;
   onSelect: () => void;
 }) {
-  const status = auditDayStatus(d, today);
-  const meta = STATUS_META[status];
-  const c = statusClasses(status);
+  const status: CalendarClosingStatus = closing?.status ?? 'quiet';
+  const tone = CLOSING_TONE[status];
   const live = isLive(d, today);
   const isToday = d.date === today;
-  const quiet = status === 'idle' || status === 'upcoming';
-  const showVariance = isAdmin && status === 'flagged' && d.variance !== null;
+  const quiet = status === 'quiet';
+  // The cash check (admin-only amount) stays as a second line.
+  const variance =
+    isAdmin && auditDayStatus(d, today) === 'flagged' && d.variance !== null ? d.variance : null;
 
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-haspopup="dialog"
-      aria-label={`${format(parseISO(d.date), 'EEEE, MMMM d')}, ${live ? 'live, so far' : meta.label}`}
+      aria-label={`${format(parseISO(d.date), 'EEEE, MMMM d')}, Daily Closing: ${CLOSING_STATUS_LABELS[status]}${live ? ', live' : ''}`}
       className={`flex min-h-[76px] flex-col justify-between rounded-md border bg-white p-2 text-left transition-colors hover:border-[#172B4D]/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#172B4D] dark:bg-zinc-900 dark:hover:border-zinc-500 dark:focus-visible:ring-zinc-300 ${
-        quiet ? 'border-slate-200 dark:border-zinc-800' : c.border
-      } ${isToday ? 'ring-1 ring-[#172B4D]/50 dark:ring-zinc-400' : ''}`}
+        tone.border
+      } ${status === 'approved' ? 'bg-[#16A36A]/[0.04]' : status === 'needs_review' ? 'bg-[#EA7A12]/[0.05]' : ''} ${
+        isToday ? 'ring-1 ring-[#172B4D]/50 dark:ring-zinc-400' : ''
+      }`}
     >
       <div className="flex items-center justify-between gap-1">
         <span className={`text-sm font-semibold ${quiet ? UI.muted : UI.heading}`}>
           {d.dayNumber}
         </span>
-        {live ? (
+        {live && status === 'not_submitted' ? (
           <LiveBadge />
         ) : (
-          !quiet && <span className={`size-2 shrink-0 rounded-full ${c.dot}`} aria-hidden="true" />
+          !quiet && (
+            <span className={`size-2 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
+          )
         )}
       </div>
       <div className="mt-1 min-w-0">
@@ -168,9 +192,16 @@ function DayCell({
             {fmt(d.income)}
           </p>
         )}
-        {!quiet && !live && (
-          <p className={`truncate text-[11px] font-medium ${c.text}`}>
-            {showVariance ? fmtSigned(d.variance ?? 0) : meta.label}
+        {!quiet && (
+          <p className={`truncate text-[11px] font-medium ${tone.text}`}>
+            {status === 'blocked' ? '⚠ ' : ''}
+            {CLOSING_STATUS_LABELS[status]}
+            {closing?.changedSince ? ' · changed' : ''}
+          </p>
+        )}
+        {variance !== null && (
+          <p className="truncate text-[11px] tabular-nums text-[#D94848]">
+            Cash {fmtSigned(variance)}
           </p>
         )}
       </div>
@@ -179,19 +210,14 @@ function DayCell({
 }
 
 function Legend() {
-  const shown: AuditDayStatus[] = ['ok', 'pending', 'flagged', 'idle'];
-  const label: Partial<Record<AuditDayStatus, string>> = {
-    ok: 'Balanced',
-    pending: 'Missing EOD / pending',
-    flagged: 'Discrepancy',
-    idle: 'No activity',
-  };
+  const shown: CalendarClosingStatus[] = ['approved', 'needs_review', 'not_submitted', 'blocked'];
   return (
     <ul className={`mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs ${UI.muted}`}>
+      <li className="font-medium">Daily Closing:</li>
       {shown.map((s) => (
         <li key={s} className="flex items-center gap-1.5">
-          <span className={`size-2 rounded-full ${statusClasses(s).dot}`} aria-hidden="true" />
-          {label[s]}
+          <span className={`size-2 rounded-full ${CLOSING_TONE[s].dot}`} aria-hidden="true" />
+          {CLOSING_STATUS_LABELS[s]}
         </li>
       ))}
       <li>Total is every booking payment that day (cash, GCash and others).</li>

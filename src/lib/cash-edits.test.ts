@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changedValues,
   diffCashEdit,
+  isPaymentEdit,
   isStaleRequest,
   normalizeAmount,
   normalizeText,
@@ -113,5 +114,59 @@ describe('changedValues', () => {
 
   it('writes nothing when nothing changed, and ignores keys that are not fields', () => {
     expect(changedValues('expense', expense, { ...expense, auditConfirm: 'true' })).toEqual({});
+  });
+});
+
+describe('isPaymentEdit (booking payments)', () => {
+  it('a higher amount is a new payment, whatever the method', () => {
+    expect(isPaymentEdit({ amount: 500, modeId: 'cash' }, { amount: 800, modeId: 'gcash' })).toBe(
+      false,
+    );
+    expect(isPaymentEdit({ amount: 0, modeId: null }, { amount: 500, modeId: 'cash' })).toBe(false);
+  });
+  it('lowering the amount paid is an edit', () => {
+    expect(isPaymentEdit({ amount: 500, modeId: 'cash' }, { amount: 499, modeId: 'cash' })).toBe(
+      true,
+    );
+    expect(isPaymentEdit({ amount: 500, modeId: 'cash' }, { amount: 0, modeId: null })).toBe(true);
+  });
+  it('same amount, different method on money already paid is an edit', () => {
+    expect(isPaymentEdit({ amount: 500, modeId: 'cash' }, { amount: 500, modeId: 'gcash' })).toBe(
+      true,
+    );
+    expect(isPaymentEdit({ amount: 500, modeId: 'cash' }, { amount: 500, modeId: 'cash' })).toBe(
+      false,
+    );
+    expect(isPaymentEdit({ amount: 0, modeId: null }, { amount: 0, modeId: 'cash' })).toBe(false);
+  });
+  it('ignores float noise below a centavo', () => {
+    expect(
+      isPaymentEdit({ amount: 0.1 + 0.2, modeId: 'cash' }, { amount: 0.3, modeId: 'cash' }),
+    ).toBe(false);
+  });
+});
+
+describe('booking_payment requests', () => {
+  const before = {
+    date: '2026-12-10',
+    packagePaid: '500.00',
+    packageModeId: 'cash',
+    addonsPaid: '0.00',
+    addonsModeId: null,
+  };
+  it('diffs the payment fields and ignores the paidOn key', () => {
+    const after = { ...before, packageModeId: 'gcash', paidOn: '2026-12-10' };
+    expect(diffCashEdit('booking_payment', before, after)).toEqual([
+      { field: 'packageModeId', from: 'cash', to: 'gcash' },
+    ]);
+  });
+  it('a payment recorded after the request makes it stale', () => {
+    expect(
+      isStaleRequest(
+        'booking_payment',
+        { ...before, addonsPaid: '100.00', addonsModeId: 'cash' },
+        before,
+      ),
+    ).toBe(true);
   });
 });

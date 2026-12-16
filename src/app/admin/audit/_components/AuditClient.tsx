@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { type CalendarClosingDay, getClosingCalendar } from '@/app/admin/finances/closing-actions';
 import {
   type AuditMonthSummary,
   getAuditMonthSummaries,
@@ -43,6 +44,8 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
   // Bumped after saving opening cash, to refetch the month.
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState(false);
+  // Daily Closing status per day (status only, no amounts), refetched with the month.
+  const [closings, setClosings] = useState<Record<string, CalendarClosingDay>>({});
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is a refetch trigger (bumped after saving opening cash)
   useEffect(() => {
@@ -61,6 +64,9 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
         });
       })
       .catch(() => setLoadError(true));
+    getClosingCalendar(y, m)
+      .then(setClosings)
+      .catch(() => setClosings({}));
   }, [auditPeriod, reloadKey]);
 
   // Monthly summaries are only fetched the first time the Monthly tab opens.
@@ -189,6 +195,7 @@ export function AuditClient({ isAdmin }: { isAdmin: boolean }) {
         view === 'daily' ? (
           <DailyView
             calendar={calendar}
+            closings={closings}
             selectedDate={selectedDate}
             onSelect={setSelectedDate}
             isAdmin={isAdmin}

@@ -4,32 +4,35 @@ import { redirect } from 'next/navigation';
 import { db } from '@/db';
 import { cashReports, expenseTypes, inventoryItems, paymentModes } from '@/db/schema';
 import { getSessionWithModules } from '@/lib/permissions';
-import { phDateStr } from '@/lib/timezone';
+import { phDateStr, validDateParam } from '@/lib/timezone';
 import { listIncomeSources } from '../cashflow/actions';
 import AddTransactionDialog, { type AddType } from './_components/AddTransactionDialog';
 import { financeRange } from './_lib/range';
 import { TX_STATUS_LABELS, TX_TYPES, type TxStatus, type TxType } from './_lib/transactions';
 import Approvals, { countPending } from './_views/Approvals';
 import Categories from './_views/Categories';
+import DailyClosingTab from './_views/DailyClosingTab';
 import FinanceOverview from './_views/Overview';
 import Transactions from './_views/Transactions';
+import { countClosingsToReview } from './closing-actions';
 
 export const metadata = { title: 'Finance' };
 
-const TABS = ['overview', 'transactions', 'categories', 'approvals'] as const;
+const TABS = ['overview', 'transactions', 'categories', 'approvals', 'closing'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
   transactions: 'Transactions',
   categories: 'Categories',
   approvals: 'Approvals',
+  closing: 'Daily Closing',
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
  * Finance: Cash Flow and Expenses in one place. Overview, Transactions,
- * Categories and Approvals are tabs in the URL (`?tab=`), so each is a link
+ * Categories, Approvals and Daily Closing are tabs in the URL (`?tab=`), so each is a link
  * that keeps its place on back/forward and only loads its own data.
  */
 export default async function FinancePage({ searchParams }: { searchParams: SearchParams }) {
@@ -50,7 +53,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
   };
 
   const available: Tab[] = TABS.filter((t) =>
-    t === 'overview' ? canCash : t === 'categories' ? canExpenses : true,
+    t === 'overview' || t === 'closing' ? canCash : t === 'categories' ? canExpenses : true,
   );
   const requested = param('tab') as Tab | undefined;
   const tab: Tab =
@@ -68,44 +71,46 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
   const showAdd = tab === 'overview' || tab === 'transactions';
   const needsLists = showAdd || tab === 'approvals';
 
-  const [pendingCount, allTypes, modes, items, incomeSources, eodRows] = await Promise.all([
-    countPending(userId, isAdmin),
-    needsLists
-      ? db
-          .select({
-            id: expenseTypes.id,
-            name: expenseTypes.name,
-            active: expenseTypes.active,
-            isInventoryPurchase: expenseTypes.isInventoryPurchase,
-          })
-          .from(expenseTypes)
-          .orderBy(asc(expenseTypes.name))
-      : [],
-    needsLists
-      ? db
-          .select({ id: paymentModes.id, name: paymentModes.name, active: paymentModes.active })
-          .from(paymentModes)
-          .orderBy(asc(paymentModes.name))
-      : [],
-    showAdd && canExpenses
-      ? db
-          .select({ id: inventoryItems.id, name: inventoryItems.name })
-          .from(inventoryItems)
-          .where(eq(inventoryItems.active, true))
-          .orderBy(asc(inventoryItems.name))
-      : [],
-    showAdd && canCash ? listIncomeSources(today) : [],
-    showAdd && canCash
-      ? db
-          .select({
-            staffId: cashReports.staffId,
-            amount: cashReports.amountReported,
-            editedBy: cashReports.editedBy,
-          })
-          .from(cashReports)
-          .where(eq(cashReports.date, today))
-      : [],
-  ]);
+  const [pendingCount, closingsToReview, allTypes, modes, items, incomeSources, eodRows] =
+    await Promise.all([
+      countPending(userId, isAdmin),
+      canCash && isAdmin ? countClosingsToReview() : 0,
+      needsLists
+        ? db
+            .select({
+              id: expenseTypes.id,
+              name: expenseTypes.name,
+              active: expenseTypes.active,
+              isInventoryPurchase: expenseTypes.isInventoryPurchase,
+            })
+            .from(expenseTypes)
+            .orderBy(asc(expenseTypes.name))
+        : [],
+      needsLists
+        ? db
+            .select({ id: paymentModes.id, name: paymentModes.name, active: paymentModes.active })
+            .from(paymentModes)
+            .orderBy(asc(paymentModes.name))
+        : [],
+      showAdd && canExpenses
+        ? db
+            .select({ id: inventoryItems.id, name: inventoryItems.name })
+            .from(inventoryItems)
+            .where(eq(inventoryItems.active, true))
+            .orderBy(asc(inventoryItems.name))
+        : [],
+      showAdd && canCash ? listIncomeSources(today) : [],
+      showAdd && canCash
+        ? db
+            .select({
+              staffId: cashReports.staffId,
+              amount: cashReports.amountReported,
+              editedBy: cashReports.editedBy,
+            })
+            .from(cashReports)
+            .where(eq(cashReports.date, today))
+        : [],
+    ]);
   const activeModes = modes.filter((m) => m.active);
   const eodToday = {
     amount: eodRows.find((r) => r.staffId === userId)?.amount ?? null,
@@ -169,6 +174,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
                       {pendingCount}
                     </span>
                   )}
+                  {t === 'closing' && closingsToReview > 0 && (
+                    <span className="rounded-full bg-[#EA7A12] px-1.5 text-[11px] font-semibold text-white">
+                      {closingsToReview}
+                    </span>
+                  )}
                 </Link>
               </li>
             );
@@ -212,6 +222,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
 
       {tab === 'categories' && (
         <Categories canManage={modules.has('expense_types')} from={from} to={to} />
+      )}
+
+      {tab === 'closing' && (
+        <DailyClosingTab
+          date={(() => {
+            const d = param('date');
+            return d && validDateParam(d) !== null && d <= today ? d : today;
+          })()}
+          today={today}
+          isAdmin={isAdmin}
+        />
       )}
 
       {tab === 'approvals' && (

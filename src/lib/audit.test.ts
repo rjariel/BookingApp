@@ -12,6 +12,7 @@ import {
   netCashChange,
   salesCountedOn,
   summarizeAuditDays,
+  withoutVariance,
 } from './audit';
 
 const TODAY = '2026-12-10';
@@ -254,5 +255,44 @@ describe('auditDayStatus with money received but no sales', () => {
         TODAY,
       ),
     ).toBe('missing');
+  });
+});
+
+describe('withoutVariance (staff blind count)', () => {
+  const T = '2026-12-16';
+  const base = { date: '2026-12-10', income: 100, expenses: 0, reported: 500 };
+
+  it('drops the amount but keeps the status', () => {
+    const off = withoutVariance({ ...base, variance: -3 });
+    expect(off.variance).toBeNull();
+    expect(off.mismatch).toBe(true);
+    expect(auditDayStatus(off, T)).toBe('flagged');
+
+    const ok = withoutVariance({ ...base, variance: 0 });
+    expect(ok.variance).toBeNull();
+    expect(auditDayStatus(ok, T)).toBe('ok');
+  });
+
+  it('leaves unverified and unreported days alone', () => {
+    const d = { ...base, variance: null };
+    expect(withoutVariance(d)).toBe(d);
+    expect(auditDayStatus(d, T)).toBe('unverified');
+  });
+
+  it('hides the period total and leaves no number to work back from', () => {
+    const days = [
+      withoutVariance({ ...base, variance: -3 }),
+      withoutVariance({ ...base, date: '2026-12-11', variance: 0 }),
+    ];
+    const s = summarizeAuditDays(days, T);
+    expect(s.variance).toBeNull();
+    expect(s.counts.flagged).toBe(1);
+    expect(s.counts.ok).toBe(1);
+    expect(JSON.stringify(days)).not.toMatch(/-3\b/);
+  });
+
+  it('admins still get the total', () => {
+    const s = summarizeAuditDays([{ ...base, variance: -3 }], T);
+    expect(s.variance).toBe(-3);
   });
 });

@@ -2,15 +2,11 @@
 
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
-import { useState } from 'react';
 import AdvanceIcon from '@/app/admin/bookings/_components/AdvanceIcon';
 import type { AuditDay } from '@/lib/services/reports';
 import { fmt, TONE, toneFor } from './shared';
 
 // Pieces of the day breakdown, shared by the calendar and the day lightbox.
-
-/** Bookings shown before "Show more", so the day card keeps a steady height. */
-const PAID_PREVIEW_COUNT = 4;
 
 /** Booking statuses whose money is a forfeited deposit rather than a session. */
 const STATUS_NOTE: Record<string, string> = {
@@ -35,9 +31,6 @@ export function BookingPaymentList({
   items: AuditDay['bookingPayments'];
   total: number;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const hiddenCount = Math.max(0, items.length - PAID_PREVIEW_COUNT);
-  const shown = expanded ? items : items.slice(0, PAID_PREVIEW_COUNT);
   return (
     <section>
       <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -51,11 +44,8 @@ export function BookingPaymentList({
       {items.length === 0 ? (
         <p className="text-sm text-zinc-400">No booking payments this day.</p>
       ) : (
-        <ul
-          id={`paid-list-${date}`}
-          className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
-        >
-          {shown.map((b) => (
+        <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+          {items.map((b) => (
             <li key={b.bookingId} className="flex items-start justify-between gap-4 py-1">
               <div className="min-w-0">
                 <p className="flex min-w-0 items-center gap-1.5">
@@ -119,21 +109,6 @@ export function BookingPaymentList({
               </div>
             </li>
           ))}
-          {hiddenCount > 0 && (
-            <li className="py-1.5">
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-                aria-controls={`paid-list-${date}`}
-                className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-              >
-                {expanded
-                  ? 'Show fewer'
-                  : `Show ${hiddenCount} more booking${hiddenCount === 1 ? '' : 's'}`}
-              </button>
-            </li>
-          )}
           <li className="flex items-center justify-between gap-4 pt-2 font-medium text-zinc-800 dark:text-zinc-200">
             <span>Total paid</span>
             <span className={toneFor(total, TONE.total)}>{fmt(total)}</span>

@@ -23,6 +23,8 @@ import { startTimeOptions } from '@/lib/availability';
 import { recordBucketChange } from '@/lib/booking-payments';
 import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
+import { fileEditRequest, loadEntry } from '@/lib/cash-edit-entries';
+import { diffCashEdit, isPaymentEdit, PAID_ON_KEY } from '@/lib/cash-edits';
 import {
   assertSlotFree,
   loadDaySchedule,
@@ -48,6 +50,77 @@ import { phDateStr, phMonthBounds } from '@/lib/timezone';
 export type ActionResult<T = void> =
   | { ok: true; data: T }
   | { ok: false; error: string; conflict?: boolean };
+
+/**
+ * What a payment save did: `saved` (applied), or `requested` (a staff
+ * correction of money already recorded, waiting in Finance → Approvals).
+ */
+export type PaymentSaveResult = ActionResult<{ status: 'saved' | 'requested' } | undefined>;
+
+/**
+ * Changing money already recorded on a booking (lowering what was paid, or
+ * switching the method of a paid amount) is an edit, not a new payment: staff
+ * send a request with a reason, admins save at once with a reason (logged
+ * `admin_edit` with before/after). A new payment saves at once for everyone.
+ */
+function readChangeReason(formData: FormData): string | null {
+  const reason = String(formData.get('changeReason') ?? '').trim();
+  return reason.length >= 3 ? reason.slice(0, 500) : null;
+}
+
+const REASON_REQUIRED =
+  'This changes a payment already recorded. Say why you are changing it (at least 3 characters).';
+
+async function isAdminUser(): Promise<boolean> {
+  return (await auth())?.user?.role === 'admin';
+}
+
+/** Staff: file a booking payment correction for an admin to approve. */
+async function requestPaymentCorrection(
+  bookingId: string,
+  actorId: string,
+  reason: string,
+  next: { bucket: 'package' | 'addons'; amount: number; modeId: string | null; paidOn?: string },
+): Promise<PaymentSaveResult> {
+  const entry = await loadEntry(db, 'booking_payment', bookingId);
+  if (!entry) return { ok: false, error: 'Booking not found.' };
+  const paidKey = next.bucket === 'package' ? 'packagePaid' : 'addonsPaid';
+  const modeKey = next.bucket === 'package' ? 'packageModeId' : 'addonsModeId';
+  const newValues = {
+    ...entry.values,
+    [paidKey]: next.amount.toFixed(2),
+    [modeKey]: next.amount > 0 ? next.modeId : null,
+    [PAID_ON_KEY]: next.paidOn ?? phDateStr(),
+  };
+  const changes = diffCashEdit('booking_payment', entry.values, newValues);
+  if (changes.length === 0) return { ok: false, error: 'Nothing changed.' };
+  const filed = await fileEditRequest(db, {
+    kind: 'booking_payment',
+    id: bookingId,
+    requestedBy: actorId,
+    reason,
+    oldValues: entry.values,
+    newValues,
+  });
+  if (!filed.ok) return filed;
+  await logActivity({
+    actorId,
+    action: 'edit_requested',
+    entityType: 'booking_payment',
+    entityId: bookingId,
+    summary: {
+      requestId: filed.requestId,
+      date: entry.date,
+      changes,
+      oldValues: entry.values,
+      newValues,
+      reason,
+    },
+  });
+  revalidatePath(`/admin/bookings/${bookingId}`);
+  revalidatePath('/admin/finances');
+  return { ok: true, data: { status: 'requested' } };
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -772,7 +845,10 @@ const updatePaymentSchema = z.object({
   paidOn: z.string().optional(),
 });
 
-export async function updateBookingPayment(id: string, formData: FormData): Promise<ActionResult> {
+export async function updateBookingPayment(
+  id: string,
+  formData: FormData,
+): Promise<PaymentSaveResult> {
   await requireModule('bookings');
   const actorId = await getActorId();
 
@@ -822,6 +898,25 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
   }
 
   const oldPackagePaid = parseFloat(booking.amountPaid) - addonsAmountPaid;
+
+  // Lowering the amount paid or changing how it was paid edits a recorded payment.
+  const editing = isPaymentEdit(
+    { amount: oldPackagePaid, modeId: booking.paymentModeId },
+    { amount: packagePaid, modeId: packagePaid > 0 ? raw.data.paymentModeId || null : null },
+  );
+  const changeReason = editing ? readChangeReason(formData) : null;
+  if (editing && !changeReason) return { ok: false, error: REASON_REQUIRED };
+  const admin = editing ? await isAdminUser() : false;
+  if (editing && !admin) {
+    if (!actorId) return { ok: false, error: 'Sign in again.' };
+    return requestPaymentCorrection(id, actorId, changeReason as string, {
+      bucket: 'package',
+      amount: packagePaid,
+      modeId: raw.data.paymentModeId || null,
+      paidOn: raw.data.paidOn,
+    });
+  }
+
   const split = await checkSplits(formData, packagePaid - oldPackagePaid, raw.data.paymentModeId);
   if (!split.ok) return { ok: false, error: split.error };
 
@@ -878,8 +973,8 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
 
   await logActivity({
     actorId,
-    action: 'update_payment',
-    entityType: 'booking',
+    action: editing ? 'admin_edit' : 'update_payment',
+    entityType: editing ? 'booking_payment' : 'booking',
     entityId: id,
     summary: {
       amountPaid: combinedPaid,
@@ -887,12 +982,18 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       ...(split.splits.length > 0 && { splits: split.splits }),
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       ...(overpaidBy > 0 && { overpaidBy }),
+      ...(editing && {
+        bucket: 'package',
+        oldValues: { packagePaid: oldPackagePaid, packageModeId: booking.paymentModeId },
+        newValues: { packagePaid, packageModeId: newModeId },
+        reason: changeReason,
+      }),
     },
   });
 
   revalidatePath(`/admin/bookings/${id}`);
   revalidatePath('/admin');
-  return { ok: true, data: undefined };
+  return { ok: true, data: { status: 'saved' } };
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -972,7 +1073,10 @@ const saveAddonsSchema = z.object({
  * note is appended
  * to the booking's notes.
  */
-export async function saveBookingAddons(id: string, formData: FormData): Promise<ActionResult> {
+export async function saveBookingAddons(
+  id: string,
+  formData: FormData,
+): Promise<PaymentSaveResult> {
   await requireModule('bookings');
   const actorId = await getActorId();
 
@@ -1073,11 +1177,36 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   if (!paid.ok) return { ok: false, error: paid.error };
 
   const currentAddonsPaid = parseFloat(booking.addonsAmountPaid);
-  const split = await checkSplits(formData, newAddonsPaid - currentAddonsPaid, modeId);
+
+  // Lowering the add-ons paid or changing how it was paid edits a recorded
+  // payment. Staff: the add-on lines (and note) still save now; the payment
+  // part becomes a request and stays as recorded until an admin approves it.
+  const editing = isPaymentEdit(
+    { amount: currentAddonsPaid, modeId: booking.addonsPaymentModeId },
+    { amount: newAddonsPaid, modeId: newAddonsPaid > 0 ? modeId : null },
+  );
+  const changeReason = editing ? readChangeReason(formData) : null;
+  if (editing && !changeReason) return { ok: false, error: REASON_REQUIRED };
+  const requesting = editing && !(await isAdminUser());
+  const savedAddonsPaid = requesting ? currentAddonsPaid : newAddonsPaid;
+
+  const split = requesting
+    ? { ok: true as const, splits: [] as PaymentSplit[] }
+    : await checkSplits(formData, newAddonsPaid - currentAddonsPaid, modeId);
   if (!split.ok) return { ok: false, error: split.error };
-  const newAmountPaid = parseFloat(booking.amountPaid) + (newAddonsPaid - currentAddonsPaid);
+  const newAmountPaid = parseFloat(booking.amountPaid) + (savedAddonsPaid - currentAddonsPaid);
   const paymentStatus = paymentStatusFor(amountTotal, newAmountPaid);
-  const newModeId = newAddonsPaid > 0 ? modeId : null;
+  const newModeId = requesting ? booking.addonsPaymentModeId : newAddonsPaid > 0 ? modeId : null;
+
+  if (requesting && !linesChanged && !raw.data.addonsNote) {
+    if (!actorId) return { ok: false, error: 'Sign in again.' };
+    return requestPaymentCorrection(id, actorId, changeReason as string, {
+      bucket: 'addons',
+      amount: newAddonsPaid,
+      modeId,
+      paidOn: raw.data.paidOn,
+    });
+  }
 
   const notes = raw.data.addonsNote
     ? appendNoteLine(booking.notes, `Add-ons: ${raw.data.addonsNote}`)
@@ -1093,7 +1222,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
     ) {
       // This same save already went through (double submit): record nothing more.
       if (
-        samePeso(now.addonsAmountPaid, newAddonsPaid) &&
+        samePeso(now.addonsAmountPaid, savedAddonsPaid) &&
         samePeso(now.amountPaid, newAmountPaid) &&
         now.addonsPaymentModeId === newModeId
       ) {
@@ -1113,7 +1242,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
       .update(bookings)
       .set({
         amountTotal: String(amountTotal),
-        addonsAmountPaid: String(newAddonsPaid),
+        addonsAmountPaid: String(savedAddonsPaid),
         addonsPaymentModeId: newModeId,
         amountPaid: String(newAmountPaid),
         paymentStatus,
@@ -1126,7 +1255,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
       bookingId: id,
       bucket: 'addons',
       oldAmount: currentAddonsPaid,
-      newAmount: newAddonsPaid,
+      newAmount: savedAddonsPaid,
       oldModeId: booking.addonsPaymentModeId,
       newModeId,
       recordedBy: actorId,
@@ -1146,17 +1275,41 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
     summary: {
       ...(linesChanged && { addons: priced.map((l) => ({ addonId: l.addonId, qty: l.qty })) }),
       addonsTotal,
-      addonsAmountPaid: newAddonsPaid,
+      addonsAmountPaid: savedAddonsPaid,
       paymentStatus,
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       ...(overpaidBy > 0 && { overpaidBy }),
       ...(raw.data.addonsNote && { note: raw.data.addonsNote }),
     },
   });
+  if (editing && !requesting) {
+    await logActivity({
+      actorId,
+      action: 'admin_edit',
+      entityType: 'booking_payment',
+      entityId: id,
+      summary: {
+        bucket: 'addons',
+        oldValues: { addonsPaid: currentAddonsPaid, addonsModeId: booking.addonsPaymentModeId },
+        newValues: { addonsPaid: newAddonsPaid, addonsModeId: newModeId },
+        ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
+        reason: changeReason,
+      },
+    });
+  }
 
   revalidatePath(`/admin/bookings/${id}`);
   revalidatePath('/admin');
-  return { ok: true, data: undefined };
+  if (requesting && actorId) {
+    // Lines saved above; the payment correction waits for an admin.
+    return requestPaymentCorrection(id, actorId, changeReason as string, {
+      bucket: 'addons',
+      amount: newAddonsPaid,
+      modeId,
+      paidOn: raw.data.paidOn,
+    });
+  }
+  return { ok: true, data: { status: 'saved' } };
 }
 
 // ── updateBookingPackage ───────────────────────────────────────────────

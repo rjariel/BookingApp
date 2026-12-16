@@ -1,8 +1,18 @@
 import 'server-only';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { db } from '@/db';
-import { cashIncome, cashReports, cashWithdrawals, expenses, expenseTypes } from '@/db/schema';
+import {
+  bookings,
+  cashEditRequests,
+  cashIncome,
+  cashReports,
+  cashWithdrawals,
+  clients,
+  expenses,
+  expenseTypes,
+} from '@/db/schema';
 import { type CashEditKind, type CashEditValues, normalizeAmount } from '@/lib/cash-edits';
+import { phDateStr } from '@/lib/timezone';
 
 // Reads one saved Finance entry in the shape change requests use. Shared by the
 // request/approve actions and the Approvals tab (to spot a stale request).
@@ -18,6 +28,8 @@ export type Entry = {
   lockedByAdmin: boolean;
   /** Expense of an inventory-purchase type: stock already moved, so its type is fixed. */
   isInventoryPurchase?: boolean;
+  /** Booking payments: the client's name, for display. */
+  label?: string;
 };
 
 export async function loadEntry(
@@ -48,6 +60,38 @@ export async function loadEntry(
       // `date` rides along for display only: an EOD report's date can't be changed.
       values: { date: row.date, amount: normalizeAmount(row.amount), notes: row.notes },
       lockedByAdmin: Boolean(lock),
+    };
+  }
+  if (kind === 'booking_payment') {
+    const [row] = await ex
+      .select({
+        startsAt: bookings.startsAt,
+        amountPaid: bookings.amountPaid,
+        addonsAmountPaid: bookings.addonsAmountPaid,
+        paymentModeId: bookings.paymentModeId,
+        addonsPaymentModeId: bookings.addonsPaymentModeId,
+        client: clients.name,
+      })
+      .from(bookings)
+      .innerJoin(clients, eq(bookings.clientId, clients.id))
+      .where(eq(bookings.id, id))
+      .limit(1);
+    if (!row) return null;
+    const date = phDateStr(row.startsAt);
+    return {
+      // Anyone who may record a booking's payments may ask to correct them.
+      ownerId: null,
+      date,
+      values: {
+        // `date` (the session day) rides along for display only.
+        date,
+        packagePaid: normalizeAmount(parseFloat(row.amountPaid) - parseFloat(row.addonsAmountPaid)),
+        packageModeId: row.paymentModeId,
+        addonsPaid: normalizeAmount(row.addonsAmountPaid),
+        addonsModeId: row.addonsPaymentModeId,
+      },
+      lockedByAdmin: false,
+      label: row.client,
     };
   }
   if (kind === 'cash_income') {
@@ -128,4 +172,62 @@ export async function loadEntry(
     },
     lockedByAdmin: false,
   };
+}
+
+/**
+ * File a staff change request on one entry. One pending request per entry:
+ * the requester's own waiting request is replaced; someone else's blocks it,
+ * so two changes never race. Runs in its own transaction.
+ */
+export async function fileEditRequest(
+  database: typeof db,
+  req: {
+    kind: CashEditKind;
+    id: string;
+    requestedBy: string;
+    reason: string;
+    oldValues: CashEditValues;
+    newValues: CashEditValues;
+  },
+): Promise<{ ok: true; requestId: string } | { ok: false; error: string }> {
+  const pending = and(
+    eq(cashEditRequests.entityType, req.kind),
+    eq(cashEditRequests.entityId, req.id),
+    eq(cashEditRequests.status, 'pending'),
+  );
+  const result = await database.transaction(async (tx) => {
+    const [waiting] = await tx
+      .select({ id: cashEditRequests.id, requestedBy: cashEditRequests.requestedBy })
+      .from(cashEditRequests)
+      .where(pending)
+      .for('update')
+      .limit(1);
+    if (waiting && waiting.requestedBy !== req.requestedBy) return { blocked: true as const };
+    if (waiting) {
+      await tx
+        .update(cashEditRequests)
+        .set({ status: 'superseded' })
+        .where(eq(cashEditRequests.id, waiting.id));
+    }
+    const [row] = await tx
+      .insert(cashEditRequests)
+      .values({
+        entityType: req.kind,
+        entityId: req.id,
+        requestedBy: req.requestedBy,
+        reason: req.reason,
+        oldValues: req.oldValues,
+        newValues: req.newValues,
+      })
+      .returning({ id: cashEditRequests.id });
+    return { blocked: false as const, requestId: row?.id ?? null };
+  });
+  if (result.blocked) {
+    return {
+      ok: false,
+      error: 'Someone else already asked to change this entry. Wait for an admin to decide on it.',
+    };
+  }
+  if (!result.requestId) return { ok: false, error: 'Failed to send the request.' };
+  return { ok: true, requestId: result.requestId };
 }

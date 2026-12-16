@@ -63,6 +63,9 @@ export const cashEditEntity = pgEnum('cash_edit_entity', [
   'cash_income',
   'cash_withdrawal',
   'expense',
+  // A booking's recorded payments (entity id = booking id): lowering an amount
+  // already paid, or changing how it was paid. A new payment is not an edit.
+  'booking_payment',
 ]);
 export const cashEditStatus = pgEnum('cash_edit_status', [
   'pending',
@@ -71,6 +74,13 @@ export const cashEditStatus = pgEnum('cash_edit_status', [
   'superseded',
 ]);
 export const paymentBucket = pgEnum('payment_bucket', ['package', 'addons']);
+// A submitted Daily Closing: approved (automatically when every check passed, or
+// by an admin), waiting for an admin, or sent back to staff to resubmit.
+export const dailyClosingStatus = pgEnum('daily_closing_status', [
+  'approved',
+  'needs_review',
+  'rejected',
+]);
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -492,6 +502,31 @@ export const cashEditRequests = pgTable(
   ],
 );
 
+// One submitted Daily Closing per business day (PH calendar date). `snapshot`
+// freezes what was submitted (totals, EOD count, expected cash, checks), so a
+// later approved edit never rewrites a closed day; the live figures are
+// compared against it on screen. Every submit/review is also in the activity log.
+export const dailyClosings = pgTable('daily_closings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  date: date('date').notNull().unique(),
+  status: dailyClosingStatus('status').notNull(),
+  autoApproved: boolean('auto_approved').notNull().default(false),
+  snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+  submittedBy: uuid('submitted_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull(),
+  submitNote: text('submit_note'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
 // ── Auth tokens ───────────────────────────────────────────────────────
 export const passwordResetTokens = pgTable('password_reset_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -533,6 +568,11 @@ export const storeSettings = pgTable('store_settings', {
   openingBalanceDate: date('opening_balance_date'),
   // Public booking form at /book. Off until the owner turns it on.
   onlineBookingEnabled: boolean('online_booking_enabled').notNull().default(false),
+  // Daily Closing: a cash variance (EOD count − expected drawer cash) up to this
+  // many pesos either way still auto-approves. 0 = any variance needs an admin.
+  closingVarianceTolerance: numeric('closing_variance_tolerance', { precision: 10, scale: 2 })
+    .notNull()
+    .default('0'),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
     .notNull()

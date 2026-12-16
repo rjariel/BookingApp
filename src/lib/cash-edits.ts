@@ -1,6 +1,6 @@
 /**
  * Change requests on saved Finance entries (EOD report, cash in, withdrawal,
- * expense). Once an entry is saved, a staff change is a request that an admin
+ * expense) and on a booking's recorded payments. Once an entry is saved, a staff change is a request that an admin
  * approves; an admin's edit applies directly. Pure helpers only: the DB work lives in
  * `src/app/admin/cashflow/edit-actions.ts`.
  */
@@ -10,6 +10,7 @@ export const CASH_EDIT_KINDS = [
   'cash_income',
   'cash_withdrawal',
   'expense',
+  'booking_payment',
 ] as const;
 export type CashEditKind = (typeof CASH_EDIT_KINDS)[number];
 
@@ -22,13 +23,23 @@ export const CASH_EDIT_FIELDS: Record<CashEditKind, readonly string[]> = {
   cash_income: ['date', 'amount', 'source', 'notes'],
   cash_withdrawal: ['date', 'amount', 'reason', 'notes'],
   expense: ['date', 'amount', 'expenseTypeId', 'paymentModeId', 'description'],
+  // Both buckets, so any payment recorded on the booking after the request makes it stale.
+  booking_payment: ['packagePaid', 'packageModeId', 'addonsPaid', 'addonsModeId'],
 };
+
+/**
+ * Not editable fields, but carried in a request's values: when the money of a
+ * booking payment correction moved (`paidOn`, "YYYY-MM-DD"), so approving it
+ * dates the correction like a direct save would.
+ */
+export const PAID_ON_KEY = 'paidOn';
 
 export const CASH_EDIT_KIND_LABELS: Record<CashEditKind, string> = {
   cash_report: 'EOD report',
   cash_income: 'Cash in',
   cash_withdrawal: 'Withdrawal',
   expense: 'Expense',
+  booking_payment: 'Booking payment',
 };
 
 export const CASH_EDIT_FIELD_LABELS: Record<string, string> = {
@@ -40,6 +51,10 @@ export const CASH_EDIT_FIELD_LABELS: Record<string, string> = {
   expenseTypeId: 'Category',
   paymentModeId: 'Payment method',
   description: 'Description',
+  packagePaid: 'Package paid',
+  packageModeId: 'Package method',
+  addonsPaid: 'Add-ons paid',
+  addonsModeId: 'Add-ons method',
 };
 
 /** "1000" / 1000 / "1000.00" → "1000.00", so saved and typed amounts compare equal. */
@@ -108,14 +123,32 @@ export type EditOptions = {
 /** How one field's value reads to a person: ₱ amounts, names for ids, — for empty. */
 export function showEditValue(field: string, value: string | null, options?: EditOptions): string {
   if (value === null || value === '') return '—';
-  if (field === 'amount') {
+  if (field === 'amount' || field === 'packagePaid' || field === 'addonsPaid') {
     return `₱${parseFloat(value).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
   }
   if (field === 'expenseTypeId') {
     return options?.expenseTypes?.find((t) => t.id === value)?.name ?? 'Unknown category';
   }
-  if (field === 'paymentModeId') {
+  if (field === 'paymentModeId' || field === 'packageModeId' || field === 'addonsModeId') {
     return options?.paymentModes?.find((m) => m.id === value)?.name ?? 'Unknown method';
   }
   return value;
+}
+
+/**
+ * Whether saving a booking payment bucket (package or add-ons) as `next`
+ * changes money already recorded, which is an edit (needs approval for staff,
+ * a reason for admins), rather than a new payment, which saves at once:
+ * - the amount paid goes down (a correction or refund), or
+ * - the amount stays and the method changes on money already paid.
+ * Raising the amount is a new payment, whatever the method.
+ */
+export function isPaymentEdit(
+  before: { amount: number; modeId: string | null },
+  next: { amount: number; modeId: string | null },
+): boolean {
+  const from = Math.round(before.amount * 100);
+  const to = Math.round(next.amount * 100);
+  if (to < from) return true;
+  return to === from && from > 0 && (before.modeId ?? null) !== (next.modeId ?? null);
 }

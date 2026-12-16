@@ -14,7 +14,8 @@ import {
   expenseTypes,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { type Entry, loadEntry } from '@/lib/cash-edit-entries';
+import { applyBookingPaymentEdit } from '@/lib/booking-payment-edits';
+import { type Entry, fileEditRequest, loadEntry } from '@/lib/cash-edit-entries';
 import {
   CASH_EDIT_KINDS,
   type CashEditKind,
@@ -24,6 +25,7 @@ import {
   isStaleRequest,
   normalizeAmount,
   normalizeText,
+  PAID_ON_KEY,
 } from '@/lib/cash-edits';
 import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
@@ -34,12 +36,16 @@ import type { ActionResult } from './actions';
 // applies at once (reason required, logged `admin_edit` with before/after).
 // Staff send a request that an admin approves or rejects; until then the entry
 // keeps its saved value everywhere (totals, Audit, reports). Every edit,
-// request and decision is in the activity log.
+// request and decision is in the activity log. Nobody, admins included,
+// approves their own request (enforced in `reviewCashEdit`).
+//
+// Booking payment corrections are requested from the booking page
+// (`updateBookingPayment` / `saveBookingAddons`) and decided here.
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Each editable field's column in its table (see CASH_EDIT_FIELDS). */
-const COLUMN: Record<CashEditKind, Record<string, string>> = {
+const COLUMN: Record<Exclude<CashEditKind, 'booking_payment'>, Record<string, string>> = {
   cash_report: { amount: 'amountReported', notes: 'notes' },
   cash_income: { date: 'date', amount: 'amount', source: 'source', notes: 'notes' },
   cash_withdrawal: { date: 'date', amount: 'amount', reason: 'reason', notes: 'notes' },
@@ -59,7 +65,7 @@ const COLUMN: Record<CashEditKind, Record<string, string>> = {
  */
 async function applyValues(
   tx: Tx,
-  kind: CashEditKind,
+  kind: Exclude<CashEditKind, 'booking_payment'>,
   id: string,
   current: CashEditValues,
   values: CashEditValues,
@@ -96,7 +102,8 @@ function pendingFor(kind: CashEditKind, id: string) {
 
 // ── Parsing ────────────────────────────────────────────────────────────
 const editSchema = z.object({
-  kind: z.enum(CASH_EDIT_KINDS),
+  // Booking payments are corrected on the booking page, not through this form.
+  kind: z.enum(CASH_EDIT_KINDS).exclude(['booking_payment']),
   id: z.string().uuid('Invalid entry.'),
   changeReason: z
     .string()
@@ -120,7 +127,7 @@ const entryDate = z
 
 const notes = z.string().max(1000, 'Notes are too long.').optional();
 
-const valueSchemas = {
+const valueSchemas: Record<Exclude<CashEditKind, 'booking_payment'>, z.ZodTypeAny> = {
   cash_report: z.object({ amount: amount('zero'), notes }),
   cash_income: z.object({
     date: entryDate,
@@ -145,7 +152,7 @@ const valueSchemas = {
 
 /** The typed new values, normalized to the shape `loadEntry` returns. */
 function parseValues(
-  kind: CashEditKind,
+  kind: Exclude<CashEditKind, 'booking_payment'>,
   formData: FormData,
   entry: Entry,
 ): { ok: true; values: CashEditValues } | { ok: false; error: string } {
@@ -189,7 +196,8 @@ function parseValues(
   return { ok: true, values };
 }
 
-function revalidate() {
+function revalidate(bookingId?: string) {
+  if (bookingId) revalidatePath(`/admin/bookings/${bookingId}`);
   revalidatePath('/admin/finances');
   revalidatePath('/admin/cashflow');
   revalidatePath('/admin/expenses', 'layout');
@@ -294,42 +302,17 @@ export async function submitCashEdit(
     return { ok: true, data: { status: 'saved' } };
   }
 
-  // One pending request per entry. Your own waiting request is replaced by the
-  // new one; someone else's blocks it, so two changes never race each other.
-  const result = await db.transaction(async (tx) => {
-    const [waiting] = await tx
-      .select({ id: cashEditRequests.id, requestedBy: cashEditRequests.requestedBy })
-      .from(cashEditRequests)
-      .where(pendingFor(kind, id))
-      .for('update')
-      .limit(1);
-    if (waiting && waiting.requestedBy !== actorId) return { blocked: true as const };
-    if (waiting) {
-      await tx
-        .update(cashEditRequests)
-        .set({ status: 'superseded' })
-        .where(eq(cashEditRequests.id, waiting.id));
-    }
-    const [row] = await tx
-      .insert(cashEditRequests)
-      .values({
-        entityType: kind,
-        entityId: id,
-        requestedBy: actorId,
-        reason: changeReason,
-        oldValues: entry.values,
-        newValues: values,
-      })
-      .returning({ id: cashEditRequests.id });
-    return { blocked: false as const, requestId: row?.id ?? null };
+  // One pending request per entry (see fileEditRequest).
+  const filed = await fileEditRequest(db, {
+    kind,
+    id,
+    requestedBy: actorId,
+    reason: changeReason,
+    oldValues: entry.values,
+    newValues: values,
   });
-  if (result.blocked) {
-    return {
-      ok: false,
-      error: 'Someone else already asked to change this entry. Wait for an admin to decide on it.',
-    };
-  }
-  if (!result.requestId) return { ok: false, error: 'Failed to send the request.' };
+  if (!filed.ok) return filed;
+  const result = { requestId: filed.requestId };
 
   await logActivity({
     actorId,
@@ -386,6 +369,11 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       .for('update')
       .limit(1);
     if (!request) return null;
+    // Nobody approves their own request, admins included. Rejecting your own
+    // is allowed: it withdraws it.
+    if (decision === 'approve' && request.requestedBy === actorId) {
+      return { request, entry: null, outcome: 'own' as const };
+    }
     // Takes turns with direct edits of the same entry (see submitCashEdit).
     await lockKey(tx, `edit:${request.entityType}:${request.entityId}`);
     const review = { reviewedBy: actorId, reviewedAt: new Date(), reviewNote: note ?? null };
@@ -403,7 +391,28 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       if (isStaleRequest(request.entityType, entry.values, request.oldValues)) {
         return { request, entry, outcome: 'stale' as const };
       }
-      await applyValues(tx, request.entityType, request.entityId, entry.values, request.newValues);
+      if (request.entityType === 'booking_payment') {
+        // Dated like a direct save would have been: the day the money moved.
+        const paidOn = request.newValues[PAID_ON_KEY] ?? null;
+        const paidAt =
+          paidOn && paidOn < phDateStr() ? new Date(`${paidOn}T12:00:00+08:00`) : new Date();
+        await applyBookingPaymentEdit(
+          tx,
+          request.entityId,
+          entry.values,
+          request.newValues,
+          request.requestedBy,
+          paidAt,
+        );
+      } else {
+        await applyValues(
+          tx,
+          request.entityType,
+          request.entityId,
+          entry.values,
+          request.newValues,
+        );
+      }
     }
     await tx
       .update(cashEditRequests)
@@ -413,6 +422,12 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
   });
 
   if (!result) return { ok: false, error: 'This request was already handled.' };
+  if (result.outcome === 'own') {
+    return {
+      ok: false,
+      error: 'You can’t approve your own request. Another admin has to approve it.',
+    };
+  }
   if (result.outcome === 'missing') return { ok: false, error: 'That entry no longer exists.' };
   if (result.outcome === 'stale') {
     return {
@@ -444,6 +459,6 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       note: note ?? null,
     },
   });
-  revalidate();
+  revalidate(request.entityType === 'booking_payment' ? request.entityId : undefined);
   return { ok: true, data: undefined };
 }

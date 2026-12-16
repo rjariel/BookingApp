@@ -1,9 +1,11 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useState, useTransition } from 'react';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
+import { isPaymentEdit } from '@/lib/cash-edits';
 import { phDateStr } from '@/lib/timezone';
+import { type PaymentEditChange, PaymentEditDialog } from './PaymentEditDialog';
 import { SplitPaymentFields } from './SplitPaymentFields';
 
 type PaymentMode = { id: string; name: string };
@@ -12,9 +14,14 @@ type Props = {
   bookingId: string;
   amountTotal: string;
   amountPaid: string;
+  /** Method preselected in the form (the recorded one, else the client's choice). */
   paymentModeId: string | null;
+  /** Method saved on this bucket now (null when nothing is recorded). */
+  recordedModeId: string | null;
   paymentModes: PaymentMode[];
-  action: (formData: FormData) => Promise<{ ok: boolean; error?: string } | undefined>;
+  /** Admins save a payment correction now (with a reason); staff send it for approval. */
+  isAdmin: boolean;
+  action: (formData: FormData) => Promise<Result | undefined>;
   title?: string;
   triggerLabel?: string;
   amountFieldName?: string;
@@ -27,13 +34,16 @@ type Props = {
 const inputCls =
   'w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
 
-type State = { ok: boolean; error?: string } | null;
+type Result = { ok: boolean; error?: string; data?: { status?: 'saved' | 'requested' } };
+type State = Result | null;
 
 export default function RecordPaymentForm({
   amountTotal,
   amountPaid,
   paymentModeId,
+  recordedModeId,
   paymentModes,
+  isAdmin,
   action,
   title = 'Record payment',
   triggerLabel = 'Record payment',
@@ -50,27 +60,55 @@ export default function RecordPaymentForm({
   const todayPh = phDateStr();
   const [paidOn, setPaidOn] = useState(() => defaultPaidOn(sessionDate, todayPh));
 
-  const [state, formAction, pending] = useActionState(async (_prev: State, fd: FormData) => {
+  const [state, formAction, saving] = useActionState(async (_prev: State, fd: FormData) => {
     const result = await action(fd);
+    setReview(null);
     if (result?.ok) setOpen(false);
     return result ?? null;
   }, null);
+  const [confirming, startConfirm] = useTransition();
+  const pending = saving || confirming;
+  // Set when Save would change money already recorded: the reason dialog is open.
+  const [review, setReview] = useState<{ fd: FormData; change: PaymentEditChange } | null>(null);
+
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const next = parseFloat(amount) || 0;
+    const change: PaymentEditChange = {
+      before: { amount: parseFloat(amountPaid) || 0, modeId: recordedModeId },
+      after: { amount: next, modeId: next > 0 ? modeId : null },
+    };
+    if (!isPaymentEdit(change.before, change.after)) return; // a new payment: save as usual
+    e.preventDefault();
+    setReview({ fd: new FormData(e.currentTarget), change });
+  };
+
+  const requested = state?.ok && state.data?.status === 'requested';
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => {
-          setAmount(amountPaid);
-          setModeId(paymentModeId);
-          setPaidOn(defaultPaidOn(sessionDate, phDateStr()));
-          setOpenCount((n) => n + 1);
-          setOpen(true);
-        }}
-        className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
-      >
-        {triggerLabel}
-      </button>
+      <>
+        {requested && (
+          <p
+            role="status"
+            className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+          >
+            Sent for approval. The recorded payment stays until an admin approves the change.
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setAmount(amountPaid);
+            setModeId(paymentModeId);
+            setPaidOn(defaultPaidOn(sessionDate, phDateStr()));
+            setOpenCount((n) => n + 1);
+            setOpen(true);
+          }}
+          className="rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-emerald-500"
+        >
+          {triggerLabel}
+        </button>
+      </>
     );
   }
 
@@ -122,7 +160,22 @@ export default function RecordPaymentForm({
         );
       })()}
 
-      <form action={formAction} className="space-y-3">
+      {review && (
+        <PaymentEditDialog
+          change={review.change}
+          modes={paymentModes}
+          isAdmin={isAdmin}
+          busy={pending}
+          onCancel={() => setReview(null)}
+          onConfirm={(reason) => {
+            const fd = review.fd;
+            fd.set('changeReason', reason);
+            startConfirm(() => formAction(fd));
+          }}
+        />
+      )}
+
+      <form action={formAction} onSubmit={onSubmit} className="space-y-3">
         <label className="block">
           <span className="block text-xs font-medium text-zinc-500 mb-1">{amountHelpText}</span>
           <input

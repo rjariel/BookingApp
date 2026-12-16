@@ -3,6 +3,7 @@
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { DailyClosing } from '@/app/admin/finances/_components/DailyClosing';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay } from '@/lib/services/reports';
 import { CashIncomeBlock, StaffEodBlock } from './DayCloseForms';
@@ -148,6 +149,15 @@ export function DayDrawer({
           }}
           className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
         >
+          {past && (
+            <section aria-label="Daily Closing" className="space-y-2">
+              <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Daily Closing
+              </h3>
+              <DailyClosing key={d.date} date={d.date} onChanged={saved} compact />
+            </section>
+          )}
+
           {past && <CashCheck day={d} status={status} isAdmin={isAdmin} />}
 
           <Card title="Money in and out">

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -10,6 +10,7 @@ import {
   bookingItems,
   bookingReceipts,
   bookings,
+  cashEditRequests,
   clients,
   inventoryItems,
   packages,
@@ -111,6 +112,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     allAddons,
     allActivePackages,
     [receipt],
+    [pendingCorrection],
   ] = await Promise.all([
     booking.status === 'rebooked'
       ? db
@@ -182,6 +184,23 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       .from(bookingReceipts)
       .leftJoin(users, eq(bookingReceipts.verifiedBy, users.id))
       .where(eq(bookingReceipts.bookingId, id))
+      .limit(1),
+    // A payment correction waiting in Finance → Approvals (one at most).
+    db
+      .select({
+        reason: cashEditRequests.reason,
+        createdAt: cashEditRequests.createdAt,
+        requester: users.name,
+      })
+      .from(cashEditRequests)
+      .innerJoin(users, eq(cashEditRequests.requestedBy, users.id))
+      .where(
+        and(
+          eq(cashEditRequests.entityType, 'booking_payment'),
+          eq(cashEditRequests.entityId, id),
+          eq(cashEditRequests.status, 'pending'),
+        ),
+      )
       .limit(1),
   ]);
   const needsVerification = Boolean(receipt && !receipt.verifiedAt);
@@ -462,6 +481,19 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               {fmt.format(booking.createdAt)}
             </Detail>
           </dl>
+          {pendingCorrection && (
+            <p
+              role="status"
+              className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300"
+            >
+              A payment correction asked by {pendingCorrection.requester} is waiting for approval (
+              “{pendingCorrection.reason}”). The recorded payments below stay until an admin{' '}
+              <Link href="/admin/finances?tab=approvals" className="underline">
+                approves it
+              </Link>
+              .
+            </p>
+          )}
           <div className="mb-3 divide-y divide-violet-100 rounded-md border border-violet-200/60 bg-white text-sm dark:divide-violet-900/40 dark:border-violet-900/40 dark:bg-zinc-950">
             <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-zinc-500">Package price</span>
@@ -529,7 +561,9 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountTotal={String(packageTotal)}
             amountPaid={String(packageAmountPaid)}
             paymentModeId={booking.paymentMode?.id ?? booking.preferredPaymentMode?.id ?? null}
+            recordedModeId={booking.paymentMode?.id ?? null}
             paymentModes={allPaymentModes}
+            isAdmin={isAdmin}
             sessionDate={phDateStr(booking.startsAt)}
             action={async (formData: FormData) => {
               'use server';
@@ -563,6 +597,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
             canEditItems={canEditAddons}
+            isAdmin={isAdmin}
             action={async (formData: FormData) => {
               'use server';
               return saveBookingAddons(id, formData);

@@ -1,17 +1,26 @@
 'use server';
 
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { auth } from '@/auth';
 import { db } from '@/db';
-import { cashEditRequests, cashIncome, cashReports, cashWithdrawals } from '@/db/schema';
+import {
+  cashEditRequests,
+  cashIncome,
+  cashReports,
+  cashWithdrawals,
+  expenses,
+  expenseTypes,
+} from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { type Entry, loadEntry } from '@/lib/cash-edit-entries';
 import {
   CASH_EDIT_KINDS,
   type CashEditKind,
   type CashEditValues,
   diffCashEdit,
+  isStaleRequest,
   normalizeAmount,
   normalizeText,
 } from '@/lib/cash-edits';
@@ -19,96 +28,12 @@ import { requireModule } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 import type { ActionResult } from './actions';
 
-// Staff change a saved Cash Flow entry by asking; an admin approves or rejects.
-// Until then the entry keeps its saved value everywhere (totals, Audit, reports).
-// Admins edit directly, and every edit is logged with what it was and why.
+// A saved Finance entry (EOD, cash in, withdrawal, expense) changes only through
+// a request that an admin approves or rejects; admins request too, and nobody
+// approves their own. Until then the entry keeps its saved value everywhere
+// (totals, Audit, reports). Every request and decision is in the activity log.
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Executor = typeof db | Tx;
-
-type Entry = {
-  ownerId: string | null;
-  date: string;
-  values: CashEditValues;
-  /** An admin confirmed this day's EOD on the Audit page: staff can't change it. */
-  lockedByAdmin: boolean;
-};
-
-async function loadEntry(ex: Executor, kind: CashEditKind, id: string): Promise<Entry | null> {
-  if (kind === 'cash_report') {
-    const [row] = await ex
-      .select({
-        date: cashReports.date,
-        staffId: cashReports.staffId,
-        amount: cashReports.amountReported,
-        notes: cashReports.notes,
-      })
-      .from(cashReports)
-      .where(eq(cashReports.id, id))
-      .limit(1);
-    if (!row) return null;
-    const [lock] = await ex
-      .select({ id: cashReports.id })
-      .from(cashReports)
-      .where(and(eq(cashReports.date, row.date), isNotNull(cashReports.editedBy)))
-      .limit(1);
-    return {
-      ownerId: row.staffId,
-      date: row.date,
-      // `date` rides along for display only: an EOD report's date can't be changed.
-      values: { date: row.date, amount: normalizeAmount(row.amount), notes: row.notes },
-      lockedByAdmin: Boolean(lock),
-    };
-  }
-  if (kind === 'cash_income') {
-    const [row] = await ex
-      .select({
-        date: cashIncome.date,
-        ownerId: cashIncome.recordedBy,
-        amount: cashIncome.amount,
-        source: cashIncome.source,
-        notes: cashIncome.notes,
-      })
-      .from(cashIncome)
-      .where(eq(cashIncome.id, id))
-      .limit(1);
-    if (!row) return null;
-    return {
-      ownerId: row.ownerId,
-      date: row.date,
-      values: {
-        date: row.date,
-        amount: normalizeAmount(row.amount),
-        source: row.source,
-        notes: row.notes,
-      },
-      lockedByAdmin: false,
-    };
-  }
-  const [row] = await ex
-    .select({
-      date: cashWithdrawals.date,
-      ownerId: cashWithdrawals.withdrawnBy,
-      amount: cashWithdrawals.amount,
-      reason: cashWithdrawals.reason,
-      notes: cashWithdrawals.notes,
-    })
-    .from(cashWithdrawals)
-    .where(eq(cashWithdrawals.id, id))
-    .limit(1);
-  if (!row) return null;
-  return {
-    ownerId: row.ownerId,
-    date: row.date,
-    values: {
-      date: row.date,
-      amount: normalizeAmount(row.amount),
-      reason: row.reason,
-      notes: row.notes,
-    },
-    lockedByAdmin: false,
-  };
-}
 
 function required(values: CashEditValues, field: string): string {
   const value = values[field];
@@ -137,6 +62,17 @@ async function applyValues(tx: Tx, kind: CashEditKind, id: string, values: CashE
         notes: values.notes ?? null,
       })
       .where(eq(cashIncome.id, id));
+  } else if (kind === 'expense') {
+    await tx
+      .update(expenses)
+      .set({
+        spentOn: required(values, 'date'),
+        amount: required(values, 'amount'),
+        expenseTypeId: required(values, 'expenseTypeId'),
+        paymentModeId: values.paymentModeId ?? null,
+        description: values.description ?? null,
+      })
+      .where(eq(expenses.id, id));
   } else {
     await tx
       .update(cashWithdrawals)
@@ -198,6 +134,13 @@ const valueSchemas = {
     reason: z.string().trim().min(1, 'Reason is required.').max(500),
     notes,
   }),
+  expense: z.object({
+    date: entryDate,
+    amount: amount('positive'),
+    expenseTypeId: z.string().uuid('Pick a category.'),
+    paymentModeId: z.string().uuid('Invalid payment method.').optional().or(z.literal('')),
+    description: z.string().max(2000, 'Description is too long.').optional(),
+  }),
 } as const;
 
 /** The typed new values, normalized to the shape `loadEntry` returns. */
@@ -216,11 +159,26 @@ function parseValues(
     source: field('source'),
     reason: field('reason'),
     notes: field('notes'),
+    expenseTypeId: field('expenseTypeId'),
+    paymentModeId: field('paymentModeId'),
+    description: field('description'),
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input.' };
   }
   const data = parsed.data as Record<string, string | number | undefined>;
+  if (kind === 'expense') {
+    return {
+      ok: true,
+      values: {
+        date: String(data.date),
+        amount: normalizeAmount(data.amount as number),
+        expenseTypeId: String(data.expenseTypeId),
+        paymentModeId: normalizeText(data.paymentModeId as string | undefined),
+        description: normalizeText(data.description as string | undefined),
+      },
+    };
+  }
   const values: CashEditValues = {
     date: kind === 'cash_report' ? entry.date : String(data.date),
     amount: normalizeAmount(data.amount as number),
@@ -232,18 +190,18 @@ function parseValues(
 }
 
 function revalidate() {
+  revalidatePath('/admin/finances');
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/expenses', 'layout');
   revalidatePath('/admin/audit');
+  revalidatePath('/admin/reports');
+  revalidatePath('/admin');
 }
 
-// ── Staff: request a change · Admin: edit directly ─────────────────────
+// ── Request a change (staff and admins alike) ──────────────────────────
 export async function submitCashEdit(
   formData: FormData,
-): Promise<ActionResult<{ status: 'applied' | 'requested' }>> {
-  const actorId = await requireModule('cashflow');
-  const session = await auth();
-  const isAdmin = session?.user?.role === 'admin';
-
+): Promise<ActionResult<{ status: 'requested' }>> {
   const head = editSchema.safeParse({
     kind: formData.get('kind'),
     id: formData.get('id'),
@@ -251,6 +209,11 @@ export async function submitCashEdit(
   });
   if (!head.success) return { ok: false, error: head.error.issues[0]?.message ?? 'Invalid input.' };
   const { kind, id, changeReason } = head.data;
+
+  // Expenses belong to the Expenses module; the rest to Cash Flow.
+  const actorId = await requireModule(kind === 'expense' ? 'expenses' : 'cashflow');
+  const session = await auth();
+  const isAdmin = session?.user?.role === 'admin';
 
   const entry = await loadEntry(db, kind, id);
   if (!entry) return { ok: false, error: 'That entry no longer exists.' };
@@ -273,34 +236,43 @@ export async function submitCashEdit(
   const changes = diffCashEdit(kind, entry.values, values);
   if (changes.length === 0) return { ok: false, error: 'Nothing changed.' };
 
-  if (isAdmin) {
-    await db.transaction(async (tx) => {
-      await applyValues(tx, kind, id, values);
-      // A direct admin edit settles any staff request still waiting on this entry.
-      await tx
-        .update(cashEditRequests)
-        .set({
-          status: 'superseded',
-          reviewedBy: actorId,
-          reviewedAt: new Date(),
-          reviewNote: 'Replaced by an admin edit.',
-        })
-        .where(pendingFor(kind, id));
-    });
-    await logActivity({
-      actorId,
-      action: 'admin_edit',
-      entityType: kind,
-      entityId: id,
-      summary: { date: entry.date, changes, reason: changeReason },
-    });
-    revalidate();
-    return { ok: true, data: { status: 'applied' } };
+  if (kind === 'expense' && values.expenseTypeId !== entry.values.expenseTypeId) {
+    if (entry.isInventoryPurchase) {
+      return {
+        ok: false,
+        error: "An inventory purchase's category can't change: its stock was already added.",
+      };
+    }
+    const [type] = await db
+      .select({ isInventoryPurchase: expenseTypes.isInventoryPurchase })
+      .from(expenseTypes)
+      .where(eq(expenseTypes.id, values.expenseTypeId ?? ''))
+      .limit(1);
+    if (!type) return { ok: false, error: 'That category no longer exists.' };
+    if (type.isInventoryPurchase) {
+      return {
+        ok: false,
+        error: 'Pick a non-inventory category. Log a new expense for an inventory purchase.',
+      };
+    }
   }
 
-  // One pending request per entry: a new one replaces the one still waiting.
-  const requestId = await db.transaction(async (tx) => {
-    await tx.update(cashEditRequests).set({ status: 'superseded' }).where(pendingFor(kind, id));
+  // One pending request per entry. Your own waiting request is replaced by the
+  // new one; someone else's blocks it, so two changes never race each other.
+  const result = await db.transaction(async (tx) => {
+    const [waiting] = await tx
+      .select({ id: cashEditRequests.id, requestedBy: cashEditRequests.requestedBy })
+      .from(cashEditRequests)
+      .where(pendingFor(kind, id))
+      .for('update')
+      .limit(1);
+    if (waiting && waiting.requestedBy !== actorId) return { blocked: true as const };
+    if (waiting) {
+      await tx
+        .update(cashEditRequests)
+        .set({ status: 'superseded' })
+        .where(eq(cashEditRequests.id, waiting.id));
+    }
     const [row] = await tx
       .insert(cashEditRequests)
       .values({
@@ -312,16 +284,29 @@ export async function submitCashEdit(
         newValues: values,
       })
       .returning({ id: cashEditRequests.id });
-    return row?.id ?? null;
+    return { blocked: false as const, requestId: row?.id ?? null };
   });
-  if (!requestId) return { ok: false, error: 'Failed to send the request.' };
+  if (result.blocked) {
+    return {
+      ok: false,
+      error: 'Someone else already asked to change this entry. Wait for an admin to decide on it.',
+    };
+  }
+  if (!result.requestId) return { ok: false, error: 'Failed to send the request.' };
 
   await logActivity({
     actorId,
     action: 'edit_requested',
     entityType: kind,
     entityId: id,
-    summary: { requestId, date: entry.date, changes, reason: changeReason },
+    summary: {
+      requestId: result.requestId,
+      date: entry.date,
+      changes,
+      oldValues: entry.values,
+      newValues: values,
+      reason: changeReason,
+    },
   });
   revalidate();
   return { ok: true, data: { status: 'requested' } };
@@ -364,6 +349,10 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       .for('update')
       .limit(1);
     if (!request) return null;
+    // Rejecting your own request just withdraws it; approving it is never allowed.
+    if (decision === 'approve' && request.requestedBy === actorId) {
+      return { request, entry: null, outcome: 'own' as const };
+    }
 
     const review = { reviewedBy: actorId, reviewedAt: new Date(), reviewNote: note ?? null };
     const entry = await loadEntry(tx, request.entityType, request.entityId);
@@ -373,7 +362,12 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
           .update(cashEditRequests)
           .set({ status: 'rejected', ...review, reviewNote: 'The entry no longer exists.' })
           .where(eq(cashEditRequests.id, requestId));
-        return { request, entry, missing: true as const };
+        return { request, entry, outcome: 'missing' as const };
+      }
+      // The entry changed after the request was made: don't overwrite that
+      // unseen change. It stays pending, flagged, until an admin rejects it.
+      if (isStaleRequest(request.entityType, entry.values, request.oldValues)) {
+        return { request, entry, outcome: 'stale' as const };
       }
       await applyValues(tx, request.entityType, request.entityId, request.newValues);
     }
@@ -381,11 +375,21 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       .update(cashEditRequests)
       .set({ status: decision === 'approve' ? 'approved' : 'rejected', ...review })
       .where(eq(cashEditRequests.id, requestId));
-    return { request, entry, missing: false as const };
+    return { request, entry, outcome: 'done' as const };
   });
 
   if (!result) return { ok: false, error: 'This request was already handled.' };
-  if (result.missing) return { ok: false, error: 'That entry no longer exists.' };
+  if (result.outcome === 'own') {
+    return { ok: false, error: "You can't approve your own request. Another admin has to." };
+  }
+  if (result.outcome === 'missing') return { ok: false, error: 'That entry no longer exists.' };
+  if (result.outcome === 'stale') {
+    return {
+      ok: false,
+      error:
+        'This entry changed after the request was made, so approving it would overwrite that change. Reject it and ask for a new request.',
+    };
+  }
 
   const { request, entry } = result;
   await logActivity({
@@ -403,6 +407,8 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
         entry?.values ?? request.oldValues,
         request.newValues,
       ),
+      oldValues: entry?.values ?? request.oldValues,
+      approvedValues: decision === 'approve' ? request.newValues : null,
       reason: request.reason,
       note: note ?? null,
     },

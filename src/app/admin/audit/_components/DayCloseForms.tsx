@@ -106,12 +106,12 @@ export function StaffEodBlock({ day: d, onSaved }: { day: AuditDay; onSaved: () 
       ) : d.reported !== null ? (
         <p className={`text-sm ${UI.muted}`}>
           Reported: <span className={`font-medium ${UI.heading}`}>{fmt(d.reported)}</span>. To
-          correct it, use <span className="font-medium">Request a change</span> on{' '}
+          correct it, use <span className="font-medium">Edit</span> on it in{' '}
           <Link
-            href="/admin/cashflow"
+            href="/admin/finances?tab=transactions&type=eod"
             className="underline hover:text-zinc-900 dark:hover:text-zinc-100"
           >
-            Cash Flow
+            Finance → Transactions
           </Link>
           .
         </p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffCashEdit, normalizeAmount, normalizeText } from './cash-edits';
+import { diffCashEdit, isStaleRequest, normalizeAmount, normalizeText } from './cash-edits';
 
 describe('normalizeAmount', () => {
   it('gives saved and typed amounts the same shape', () => {
@@ -38,5 +38,40 @@ describe('diffCashEdit', () => {
     const before = { amount: '100.00', notes: null, date: '2026-12-01' };
     const after = { amount: '100.00', notes: null, date: '2026-12-02' };
     expect(diffCashEdit('cash_report', before, after)).toEqual([]);
+  });
+});
+
+describe('expense edits', () => {
+  const saved = {
+    date: '2026-12-10',
+    amount: '450.00',
+    expenseTypeId: 'type-supplies',
+    paymentModeId: null,
+    description: 'Printer ink',
+  };
+
+  it('diffs category, payment method and description', () => {
+    const asked = { ...saved, expenseTypeId: 'type-equipment', paymentModeId: 'mode-cash' };
+    expect(diffCashEdit('expense', saved, asked)).toEqual([
+      { field: 'expenseTypeId', from: 'type-supplies', to: 'type-equipment' },
+      { field: 'paymentModeId', from: null, to: 'mode-cash' },
+    ]);
+  });
+});
+
+describe('isStaleRequest', () => {
+  const asked = { date: '2026-12-10', amount: '500.00', reason: 'Bank deposit', notes: null };
+
+  it('is fresh while the entry still matches what was asked against', () => {
+    expect(isStaleRequest('cash_withdrawal', { ...asked }, asked)).toBe(false);
+  });
+
+  it('is stale once the entry changed after the request', () => {
+    expect(isStaleRequest('cash_withdrawal', { ...asked, amount: '550.00' }, asked)).toBe(true);
+  });
+
+  it('ignores fields the kind cannot edit', () => {
+    const eod = { date: '2026-12-10', amount: '3880.00', notes: null };
+    expect(isStaleRequest('cash_report', { ...eod, date: '2026-12-11' }, eod)).toBe(false);
   });
 });

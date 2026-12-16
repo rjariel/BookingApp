@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import type { ActionResult } from '../actions';
 
@@ -14,6 +14,8 @@ type Props = {
   paymentModes: PaymentMode[];
   inventoryItems: InventoryItem[];
   submitLabel?: string;
+  /** Inside Finance's Add Transaction pop-up: clear the form and say it saved. */
+  resetOnSuccess?: boolean;
 };
 
 const initialState: ActionResult | null = null;
@@ -30,7 +32,9 @@ export default function ExpenseForm({
   paymentModes,
   inventoryItems,
   submitLabel = 'Save',
+  resetOnSuccess = false,
 }: Props) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [selectedTypeId, setSelectedTypeId] = useState('');
   const [isInventory, setIsInventory] = useState(false);
 
@@ -44,11 +48,23 @@ export default function ExpenseForm({
     setIsInventory(type?.isInventoryPurchase ?? false);
   }, [selectedTypeId, expenseTypes]);
 
+  useEffect(() => {
+    if (resetOnSuccess && state?.ok) {
+      formRef.current?.reset();
+      setSelectedTypeId('');
+    }
+  }, [state, resetOnSuccess]);
+
   // Default date = today in local YYYY-MM-DD
   const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 
   return (
-    <form action={formAction} className="space-y-4 max-w-sm">
+    <form ref={formRef} action={formAction} className="space-y-4 max-w-sm">
+      {resetOnSuccess && state?.ok && (
+        <p className="rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
+          Expense saved.
+        </p>
+      )}
       {state && !state.ok && (
         <p className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-400">
           {state.error}

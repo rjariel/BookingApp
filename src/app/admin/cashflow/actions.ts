@@ -89,6 +89,7 @@ export async function submitCashReport(formData: FormData): Promise<ActionResult
   });
 
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: { id: reportId } };
 }
 
@@ -135,6 +136,7 @@ export async function createWithdrawal(formData: FormData): Promise<ActionResult
   });
 
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: { id: row.id } };
 }
 
@@ -248,6 +250,7 @@ export async function createIncomeEntry(formData: FormData): Promise<ActionResul
   });
 
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: { id: row.id } };
 }
 
@@ -304,6 +307,7 @@ export async function createCashAdvanceEntry(
   });
 
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: { id: row.id } };
 }
 
@@ -349,5 +353,6 @@ export async function setOpeningBalance(formData: FormData): Promise<ActionResul
   });
 
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: undefined };
 }

@@ -204,6 +204,13 @@
       "when": 1797250485453,
       "tag": "0028_cash_edit_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797389093327,
+      "tag": "0029_finance_expense_edit_requests",
+      "breakpoints": true
     }
   ]
 }

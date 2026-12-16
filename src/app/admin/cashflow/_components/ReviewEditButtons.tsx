@@ -4,17 +4,15 @@ import { useId, useState, useTransition } from 'react';
 import { reviewCashEdit } from '../edit-actions';
 
 /**
- * Admin: approve or reject one change request, with an optional note. On your
- * own request you can only withdraw it (another admin approves); a stale one
- * (entry changed since) can only be rejected. The server enforces both.
+ * Admin: approve or reject one change request (yours included), with an
+ * optional note. A stale one (entry changed since) can only be rejected; the
+ * server enforces that.
  */
 export default function ReviewEditButtons({
   requestId,
-  own = false,
   stale = false,
 }: {
   requestId: string;
-  own?: boolean;
   stale?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -40,11 +38,11 @@ export default function ReviewEditButtons({
         name="note"
         type="text"
         maxLength={500}
-        placeholder={own ? 'Why withdraw it? (optional)' : 'Note to the requester (optional)'}
+        placeholder="Note to the requester (optional)"
         className="w-full rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
       />
       <div className="flex gap-1.5">
-        {!own && !stale && (
+        {!stale && (
           <button
             type="submit"
             name="decision"
@@ -62,7 +60,7 @@ export default function ReviewEditButtons({
           disabled={busy}
           className="flex-1 rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900"
         >
-          {own ? 'Withdraw' : 'Reject'}
+          Reject
         </button>
       </div>
       {error && (

@@ -116,7 +116,7 @@ function SavedEntry({
 
 /**
  * Finance → Approvals. Admins: every change waiting for a decision (approve
- * someone else's, withdraw your own), then recent decisions. Staff: their own
+ * or reject, their own included), then recent decisions. Staff: their own
  * requests and what was decided.
  */
 export default async function Approvals({
@@ -188,7 +188,7 @@ export default async function Approvals({
         </h2>
         <p className="mb-3 text-xs text-zinc-500">
           {isAdmin
-            ? "Saved values stay in every total until a change is approved. You can't approve your own request: another admin does."
+            ? 'Approve or reject. Saved values stay in every total until approved.'
             : 'Your requested changes. The saved values stay until an admin approves.'}
         </p>
         {pending.length === 0 ? (
@@ -265,7 +265,7 @@ export default async function Approvals({
                       )}
                     </div>
                     {isAdmin ? (
-                      <ReviewEditButtons requestId={r.id} own={own} stale={stale} />
+                      <ReviewEditButtons requestId={r.id} stale={stale} />
                     ) : (
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL.pending}`}

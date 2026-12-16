@@ -49,9 +49,9 @@ function typedValues(kind: CashEditKind, fd: FormData, saved: CashEditValues): C
 }
 
 /**
- * Change a saved Finance entry. Step 1 edits the fields; Save changes opens the
- * "Request Transaction Change" step with only the changed fields and a required
- * reason. Nothing changes until another admin approves the request.
+ * Change a saved Finance entry. Step 1 edits the fields; Save changes opens a
+ * review step with only the changed fields and a required reason. `direct`
+ * (admins) saves it at once; otherwise it's a request an admin approves.
  */
 export default function EditEntryDialog({
   kind,
@@ -62,6 +62,7 @@ export default function EditEntryDialog({
   triggerLabel,
   options,
   categoryLocked,
+  direct = false,
 }: {
   kind: CashEditKind;
   id: string;
@@ -76,13 +77,15 @@ export default function EditEntryDialog({
   options?: EditOptions;
   /** Inventory purchase: its category can't change. */
   categoryLocked?: boolean;
+  /** Admin: the change saves at once instead of going for approval. */
+  direct?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   const [changes, setChanges] = useState<CashEditChange[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<'saved' | 'requested' | null>(null);
   const [busy, startTransition] = useTransition();
   const uid = useId();
 
@@ -121,7 +124,7 @@ export default function EditEntryDialog({
         return;
       }
       dialogRef.current?.close();
-      setSent(true);
+      setSent(res.data.status);
     });
   };
 
@@ -138,7 +141,7 @@ export default function EditEntryDialog({
       </button>
       {sent && (
         <span className="ml-2 text-xs text-emerald-600 dark:text-emerald-400">
-          Sent for approval
+          {sent === 'saved' ? 'Saved' : 'Sent for approval'}
         </span>
       )}
 
@@ -155,12 +158,16 @@ export default function EditEntryDialog({
             <h2 id={`${uid}-title`} className="text-sm font-semibold">
               {editing
                 ? `Edit ${CASH_EDIT_KIND_LABELS[kind].toLowerCase()}${values.date ? `, ${values.date}` : ''}`
-                : 'Request Transaction Change'}
+                : direct
+                  ? 'Confirm change'
+                  : 'Request Transaction Change'}
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
               {editing
-                ? `Saved: ${money(values.amount)}. Changes to saved records need admin approval.`
-                : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
+                ? `Saved: ${money(values.amount)}.${direct ? '' : ' Changes to saved records need admin approval.'}`
+                : direct
+                  ? 'This saves right away and is logged with your reason.'
+                  : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
             </p>
             {editing && pending && (
               <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
@@ -381,7 +388,15 @@ export default function EditEntryDialog({
               disabled={busy}
               className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-80 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
             >
-              {editing ? 'Save changes' : busy ? 'Sending…' : 'Submit for Approval'}
+              {editing
+                ? 'Save changes'
+                : busy
+                  ? direct
+                    ? 'Saving…'
+                    : 'Sending…'
+                  : direct
+                    ? 'Save'
+                    : 'Submit for Approval'}
             </button>
           </div>
         </form>

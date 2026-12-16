@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import DateField from '@/components/DateField';
 import { DailyClosing } from '../_components/DailyClosing';
 import { listClosingsToReview } from '../closing-actions';
 
@@ -55,12 +56,12 @@ export default function DailyClosingTab({
           >
             ‹
           </button>
-          <input
-            type="date"
+          <DateField
             value={date}
             max={today}
-            onChange={(e) => e.target.value && go(e.target.value)}
+            onChange={(v) => v && go(v)}
             aria-label="Business date"
+            required
             className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
           />
           <button

@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useId, useRef, useState, useTransition } from 'react';
+import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import {
   CASH_EDIT_FIELD_LABELS,
@@ -183,10 +184,9 @@ export default function EditEntryDialog({
                 <label htmlFor={`${uid}-date`} className={LABEL}>
                   Date
                 </label>
-                <input
+                <DateField
                   id={`${uid}-date`}
                   name="date"
-                  type="date"
                   max={maxDate}
                   defaultValue={start.date ?? ''}
                   required

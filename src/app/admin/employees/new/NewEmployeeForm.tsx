@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useActionState } from 'react';
+import DateField from '@/components/DateField';
 import PhotoUpload from '../_components/PhotoUpload';
 import { createEmployee } from '../actions';
 
@@ -166,10 +167,9 @@ export default function NewEmployeeForm() {
           >
             Hire Date
           </label>
-          <input
+          <DateField
             id="hireDate"
             name="hireDate"
-            type="date"
             className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
           />
         </div>

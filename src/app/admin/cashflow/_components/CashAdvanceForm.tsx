@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef } from 'react';
+import DateField from '@/components/DateField';
 import { createCashAdvanceEntry } from '../actions';
 
 const initialState = { ok: false as boolean | undefined, error: undefined as string | undefined };
@@ -80,10 +81,9 @@ export default function CashAdvanceForm({
           >
             Date
           </label>
-          <input
+          <DateField
             id="advance-date"
             name="date"
-            type="date"
             defaultValue={defaultDate}
             required
             className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"

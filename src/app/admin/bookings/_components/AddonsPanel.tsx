@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
+import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { isPaymentEdit } from '@/lib/cash-edits';
@@ -347,13 +348,12 @@ export default function AddonsPanel({
           <span className="mb-1 block text-xs font-medium text-zinc-500">
             Date paid — when the money was collected
           </span>
-          <input
+          <DateField
             name="paidOn"
-            type="date"
             max={todayPh}
             required
             value={paidOn}
-            onChange={(e) => setPaidOn(e.target.value)}
+            onChange={(v) => setPaidOn(v)}
             className={inputCls}
           />
           {paidOn !== todayPh && (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useState } from 'react';
+import DateField from '@/components/DateField';
 import { upsertDutyEntry } from '../actions';
 
 type StaffUser = { id: string; name: string | null; email: string };
@@ -45,9 +46,8 @@ export default function AddDutyEntryForm({ staff, defaultDate }: Props) {
           <div className="space-y-3">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-zinc-500">Date</span>
-              <input
+              <DateField
                 name="date"
-                type="date"
                 required
                 defaultValue={defaultDate}
                 className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"

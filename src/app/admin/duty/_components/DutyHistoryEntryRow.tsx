@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useState, useTransition } from 'react';
+import DateField from '@/components/DateField';
 import { removeDutyEntries, upsertDutyEntry } from '../actions';
 
 type StaffUser = { id: string; name: string | null; email: string };
@@ -47,9 +48,8 @@ export default function DutyHistoryEntryRow({ entry, staff, isAdmin }: Props) {
       >
         <input type="hidden" name="id" value={entry.id} />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <input
+          <DateField
             name="date"
-            type="date"
             required
             defaultValue={entry.date}
             className="rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"

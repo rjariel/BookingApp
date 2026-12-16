@@ -26,6 +26,7 @@ import {
   type MonthCashFlows,
   type OpeningCheck,
   summarizeAuditDays,
+  withoutVariance,
 } from '@/lib/audit';
 import {
   type DayBookingPayment,
@@ -675,7 +676,9 @@ export async function getMonthlyAuditCalendar(
     weeks.push(
       days.slice(i, i + 7).map((d) => ({
         ...d,
-        ...(!isAdmin && { startCash: null, expectedCash: null }),
+        // Staff count the drawer blind: no expected cash, and no peso variance
+        // (it would give expected cash away), only whether the count matched.
+        ...(!isAdmin && { ...withoutVariance(d), startCash: null, expectedCash: null }),
         dayNumber: Number(d.date.slice(8, 10)),
         inMonth: d.date >= monthStart && d.date <= lastOfMonth,
       })),
@@ -737,7 +740,9 @@ export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSumm
       monthLabel: monthLabelOf(monthStart),
       cash: forViewer(monthCash(monthStart, openingRows, flows), isAdmin),
       summary: summarizeAuditDays(
-        days.filter((d) => d.date.startsWith(prefix)),
+        days
+          .filter((d) => d.date.startsWith(prefix))
+          .map((d) => (isAdmin ? d : withoutVariance(d))),
         today,
       ),
     };

@@ -73,7 +73,7 @@ export function WeeklyView({
                 </td>
               )}
               <td className={td}>{fmtLastEod(r.summary)}</td>
-              <td className={td}>{issueFlag(r.summary.variance)}</td>
+              <td className={td}>{issueFlag(r.summary.variance, r.summary.counts.flagged > 0)}</td>
               <td className={`${td} !text-left`}>
                 {r.started ? (
                   <AccountedBadge summary={r.summary} />

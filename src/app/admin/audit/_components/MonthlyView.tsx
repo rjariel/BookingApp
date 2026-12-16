@@ -66,7 +66,7 @@ export function MonthlyView({
                 </td>
               )}
               <td className={td}>{fmtLastEod(m.summary)}</td>
-              <td className={td}>{issueFlag(m.summary.variance)}</td>
+              <td className={td}>{issueFlag(m.summary.variance, m.summary.counts.flagged > 0)}</td>
               <td className={`${td} !text-left`}>
                 <AccountedBadge summary={m.summary} />
               </td>

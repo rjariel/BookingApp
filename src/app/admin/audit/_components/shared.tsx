@@ -84,8 +84,20 @@ export function AutoIcon({ className = '' }: { className?: string }) {
 }
 
 // "Misaligned money" flag: the EOD drawer count staff reported vs. the cash
-// the records say the drawer should hold.
-export function issueFlag(variance: number) {
+// the records say the drawer should hold. Staff get no amount (variance null,
+// blind count): only whether any day in the period was off.
+export function issueFlag(variance: number | null, flagged = false) {
+  if (variance === null) {
+    return flagged ? (
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/30 dark:text-red-400">
+        ⚠ Admin review
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400">
+        ✓ OK
+      </span>
+    );
+  }
   if (Math.abs(variance) < VARIANCE_EPSILON) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400">
@@ -171,7 +183,7 @@ export function PeriodSummary({
         <SummaryStat label="Last EOD" value={fmtLastEod(summary)} />
         <div>
           <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>
-          {issueFlag(summary.variance)}
+          {issueFlag(summary.variance, summary.counts.flagged > 0)}
         </div>
         <div>
           <p className="text-xs text-zinc-500 mb-0.5">Accounted</p>

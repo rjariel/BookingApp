@@ -34,6 +34,23 @@ export interface AuditDayFigures {
    * starting cash to work from (see `expectedDrawerCash`).
    */
   variance: number | null;
+  /**
+   * Set instead of `variance` when the viewer may not see the amount (staff
+   * count the drawer blind): whether the count matched. The day's status is
+   * the same either way.
+   */
+  mismatch?: boolean;
+}
+
+/**
+ * Hide a day's peso variance from a viewer who counts the drawer blind,
+ * keeping only whether it matched, so its status doesn't change.
+ */
+export function withoutVariance<T extends AuditDayFigures>(
+  day: T,
+): T & Pick<AuditDayFigures, 'mismatch'> {
+  if (day.variance === null) return day;
+  return { ...day, variance: null, mismatch: Math.abs(day.variance) >= VARIANCE_EPSILON };
 }
 
 /**
@@ -61,7 +78,10 @@ export function auditDayStatus(day: AuditDayFigures, today: string): AuditDaySta
     if (day.date === today) return 'pending';
     return day.income > 0 || (day.received ?? 0) > 0 || day.expenses > 0 ? 'missing' : 'idle';
   }
-  if (day.variance === null) return 'unverified';
+  if (day.variance === null) {
+    if (day.mismatch !== undefined) return day.mismatch ? 'flagged' : 'ok';
+    return 'unverified';
+  }
   return Math.abs(day.variance) >= VARIANCE_EPSILON ? 'flagged' : 'ok';
 }
 
@@ -126,8 +146,10 @@ export interface AuditSummary {
   /**
    * Sum of each reported day's variance (reported − expected drawer cash),
    * so a missing report shows up as `missing` rather than inflating it.
+   * Null when the amounts were hidden from the viewer (see `withoutVariance`);
+   * `counts.flagged` still says whether any day was off.
    */
-  variance: number;
+  variance: number | null;
   counts: Record<AuditDayStatus, number>;
 }
 
@@ -145,6 +167,7 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
   let expenses = 0;
   let lastReported: AuditSummary['lastReported'] = null;
   let variance = 0;
+  let hidden = false;
 
   for (const d of days) {
     income += d.income;
@@ -153,6 +176,7 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
       lastReported = { date: d.date, amount: d.reported };
     }
     if (d.variance !== null) variance += d.variance;
+    if (d.mismatch !== undefined) hidden = true;
     counts[auditDayStatus(d, today)] += 1;
   }
 
@@ -161,7 +185,7 @@ export function summarizeAuditDays(days: AuditDayFigures[], today: string): Audi
     expenses: round2(expenses),
     net: round2(income - expenses),
     lastReported,
-    variance: round2(variance),
+    variance: hidden ? null : round2(variance),
     counts,
   };
 }

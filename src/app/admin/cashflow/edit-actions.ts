@@ -19,6 +19,7 @@ import {
   CASH_EDIT_KINDS,
   type CashEditKind,
   type CashEditValues,
+  changedValues,
   diffCashEdit,
   isStaleRequest,
   normalizeAmount,
@@ -36,55 +37,52 @@ import type { ActionResult } from './actions';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function required(values: CashEditValues, field: string): string {
-  const value = values[field];
-  if (value === null || value === undefined) throw new Error(`Cash edit is missing "${field}".`);
-  return value;
-}
+/** Each editable field's column in its table (see CASH_EDIT_FIELDS). */
+const COLUMN: Record<CashEditKind, Record<string, string>> = {
+  cash_report: { amount: 'amountReported', notes: 'notes' },
+  cash_income: { date: 'date', amount: 'amount', source: 'source', notes: 'notes' },
+  cash_withdrawal: { date: 'date', amount: 'amount', reason: 'reason', notes: 'notes' },
+  expense: {
+    date: 'spentOn',
+    amount: 'amount',
+    expenseTypeId: 'expenseTypeId',
+    paymentModeId: 'paymentModeId',
+    description: 'description',
+  },
+};
 
-async function applyValues(tx: Tx, kind: CashEditKind, id: string, values: CashEditValues) {
+/**
+ * Write only the fields that differ between the entry as it is now (`current`)
+ * and the new values: a description fix never rewrites the amount, date,
+ * category or payment method. Returns the fields written.
+ */
+async function applyValues(
+  tx: Tx,
+  kind: CashEditKind,
+  id: string,
+  current: CashEditValues,
+  values: CashEditValues,
+): Promise<string[]> {
+  const changed = changedValues(kind, current, values);
+  const fields = Object.keys(changed);
+  if (fields.length === 0) return fields;
+  const set: Record<string, unknown> = {};
+  for (const field of fields) set[COLUMN[kind][field] as string] = changed[field];
+
   if (kind === 'cash_report') {
-    await tx
-      .update(cashReports)
-      .set({
-        amountReported: required(values, 'amount'),
-        notes: values.notes ?? null,
-        // Keep the staff's first count, like the Audit page's EOD override does.
-        originalAmount: sql`coalesce(${cashReports.originalAmount}, ${cashReports.amountReported})`,
-      })
-      .where(eq(cashReports.id, id));
+    if ('amount' in changed) {
+      // Keep the staff's first count, like the Audit page's EOD override does.
+      set.originalAmount = sql`coalesce(${cashReports.originalAmount}, ${cashReports.amountReported})`;
+    }
+    await tx.update(cashReports).set(set).where(eq(cashReports.id, id));
   } else if (kind === 'cash_income') {
-    await tx
-      .update(cashIncome)
-      .set({
-        date: required(values, 'date'),
-        amount: required(values, 'amount'),
-        source: required(values, 'source'),
-        notes: values.notes ?? null,
-      })
-      .where(eq(cashIncome.id, id));
+    await tx.update(cashIncome).set(set).where(eq(cashIncome.id, id));
   } else if (kind === 'expense') {
-    await tx
-      .update(expenses)
-      .set({
-        spentOn: required(values, 'date'),
-        amount: required(values, 'amount'),
-        expenseTypeId: required(values, 'expenseTypeId'),
-        paymentModeId: values.paymentModeId ?? null,
-        description: values.description ?? null,
-      })
-      .where(eq(expenses.id, id));
+    await tx.update(expenses).set(set).where(eq(expenses.id, id));
   } else {
-    await tx
-      .update(cashWithdrawals)
-      .set({
-        date: required(values, 'date'),
-        amount: required(values, 'amount'),
-        reason: required(values, 'reason'),
-        notes: values.notes ?? null,
-      })
-      .where(eq(cashWithdrawals.id, id));
+    await tx.update(cashWithdrawals).set(set).where(eq(cashWithdrawals.id, id));
   }
+  return fields;
 }
 
 function pendingFor(kind: CashEditKind, id: string) {
@@ -260,7 +258,7 @@ export async function submitCashEdit(
 
   if (isAdmin) {
     await db.transaction(async (tx) => {
-      await applyValues(tx, kind, id, values);
+      await applyValues(tx, kind, id, entry.values, values);
       // The admin's own waiting request is replaced by this edit. Someone else's
       // stays in Approvals; approving it is refused as stale, since the entry changed.
       await tx
@@ -392,7 +390,7 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       if (isStaleRequest(request.entityType, entry.values, request.oldValues)) {
         return { request, entry, outcome: 'stale' as const };
       }
-      await applyValues(tx, request.entityType, request.entityId, request.newValues);
+      await applyValues(tx, request.entityType, request.entityId, entry.values, request.newValues);
     }
     await tx
       .update(cashEditRequests)

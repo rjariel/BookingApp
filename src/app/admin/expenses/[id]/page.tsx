@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { db } from '@/db';
 import { expenses, expenseTypes, inventoryItems, paymentModes, users } from '@/db/schema';
+import { isAdmin } from '@/lib/auth-utils';
 import { requireModule } from '@/lib/permissions';
 import { fmtPhDateTime } from '@/lib/timezone';
 
@@ -43,6 +44,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
 
   if (!row) notFound();
 
+  const canEdit = await isAdmin();
+
   const fmt = fmtPhDateTime;
 
   return (
@@ -55,9 +58,17 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         <span className="font-mono text-zinc-900 dark:text-zinc-100">{id.slice(0, 8)}</span>
       </div>
 
-      <h1 className="mb-6 text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-        Expense detail
-      </h1>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Expense detail</h1>
+        {canEdit && (
+          <Link
+            href={`/admin/expenses/${id}/edit`}
+            className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            Edit
+          </Link>
+        )}
+      </div>
 
       <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
         <Row label="Type" value={row.typeName ?? '—'} />

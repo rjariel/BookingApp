@@ -51,6 +51,7 @@ export async function createExpenseType(formData: FormData): Promise<ActionResul
   });
 
   revalidatePath('/admin/settings/expense-types');
+  revalidatePath('/admin/finances');
   return { ok: true, data: { id: row.id } };
 }
 
@@ -86,6 +87,7 @@ export async function updateExpenseType(id: string, formData: FormData): Promise
   });
 
   revalidatePath('/admin/settings/expense-types');
+  revalidatePath('/admin/finances');
   return { ok: true, data: undefined };
 }
 
@@ -111,6 +113,7 @@ export async function toggleExpenseType(id: string, active: boolean): Promise<Ac
   });
 
   revalidatePath('/admin/settings/expense-types');
+  revalidatePath('/admin/finances');
   return { ok: true, data: undefined };
 }
 
@@ -133,5 +136,6 @@ export async function toggleInventoryPurchaseFlag(
   });
 
   revalidatePath('/admin/settings/expense-types');
+  revalidatePath('/admin/finances');
   return { ok: true, data: undefined };
 }

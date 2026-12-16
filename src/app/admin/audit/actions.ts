@@ -157,5 +157,6 @@ export async function overrideDayEod(formData: FormData): Promise<ActionResult> 
 
   revalidatePath('/admin/audit');
   revalidatePath('/admin/cashflow');
+  revalidatePath('/admin/finances');
   return { ok: true, data: undefined };
 }

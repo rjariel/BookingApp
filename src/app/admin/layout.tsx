@@ -13,7 +13,8 @@ import StaffLogin from './_components/StaffLogin';
 // Staff-only: keep every admin page (and the login at /admin) out of search results.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
-type NavItem = { href: string; label: string; module: ModuleSlug };
+/** Shown when the user has `module` (or any one of them, for a list). */
+type NavItem = { href: string; label: string; module: ModuleSlug | ModuleSlug[] };
 type NavGroup = { label?: string; items: NavItem[] };
 
 const NAV_GROUPS: NavGroup[] = [
@@ -34,13 +35,17 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Finance',
     items: [
-      { href: '/admin/expenses', label: 'Expenses', module: 'expenses' },
-      { href: '/admin/cashflow', label: 'Cash Flow', module: 'cashflow' },
+      // Cash Flow + Expenses, one page with tabs.
+      { href: '/admin/finances', label: 'Finance', module: ['cashflow', 'expenses'] },
       { href: '/admin/reports', label: 'Reports', module: 'cashflow' },
       { href: '/admin/audit', label: 'Audit', module: 'cashflow' },
     ],
   },
 ];
+
+function hasAny(modules: Set<ModuleSlug>, needed: ModuleSlug | ModuleSlug[]) {
+  return (Array.isArray(needed) ? needed : [needed]).some((m) => modules.has(m));
+}
 
 const SETTINGS_ITEMS: NavItem[] = [
   { href: '/admin/settings/studio', label: 'Studio Profile', module: 'settings' },
@@ -69,10 +74,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => modules.has(item.module)),
+    items: group.items.filter((item) => hasAny(modules, item.module)),
   })).filter((group) => group.items.length > 0);
 
-  const visibleSettings = SETTINGS_ITEMS.filter((item) => modules.has(item.module));
+  const visibleSettings = SETTINGS_ITEMS.filter((item) => hasAny(modules, item.module));
 
   const signOutAction = async () => {
     'use server';

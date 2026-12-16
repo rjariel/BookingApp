@@ -1,10 +1,16 @@
 /**
- * Change requests on saved Cash Flow entries (EOD report, income, withdrawal).
- * Staff ask, an admin approves; admins edit directly. Pure helpers only: the
- * DB work lives in `src/app/admin/cashflow/edit-actions.ts`.
+ * Change requests on saved Finance entries (EOD report, cash in, withdrawal,
+ * expense). Once an entry is saved, every change, an admin's included, is a
+ * request that another admin approves. Pure helpers only: the DB work lives in
+ * `src/app/admin/cashflow/edit-actions.ts`.
  */
 
-export const CASH_EDIT_KINDS = ['cash_report', 'cash_income', 'cash_withdrawal'] as const;
+export const CASH_EDIT_KINDS = [
+  'cash_report',
+  'cash_income',
+  'cash_withdrawal',
+  'expense',
+] as const;
 export type CashEditKind = (typeof CASH_EDIT_KINDS)[number];
 
 /** Editable fields of one entry, as strings (amount always 2 decimals). */
@@ -15,12 +21,14 @@ export const CASH_EDIT_FIELDS: Record<CashEditKind, readonly string[]> = {
   cash_report: ['amount', 'notes'],
   cash_income: ['date', 'amount', 'source', 'notes'],
   cash_withdrawal: ['date', 'amount', 'reason', 'notes'],
+  expense: ['date', 'amount', 'expenseTypeId', 'paymentModeId', 'description'],
 };
 
 export const CASH_EDIT_KIND_LABELS: Record<CashEditKind, string> = {
   cash_report: 'EOD report',
-  cash_income: 'Cash income',
+  cash_income: 'Cash in',
   cash_withdrawal: 'Withdrawal',
+  expense: 'Expense',
 };
 
 export const CASH_EDIT_FIELD_LABELS: Record<string, string> = {
@@ -29,6 +37,9 @@ export const CASH_EDIT_FIELD_LABELS: Record<string, string> = {
   source: 'Source',
   reason: 'Reason',
   notes: 'Notes',
+  expenseTypeId: 'Category',
+  paymentModeId: 'Payment method',
+  description: 'Description',
 };
 
 /** "1000" / 1000 / "1000.00" → "1000.00", so saved and typed amounts compare equal. */
@@ -57,4 +68,39 @@ export function diffCashEdit(
     if (from !== to) changes.push({ field, from, to });
   }
   return changes;
+}
+
+/**
+ * True when the entry no longer matches what it was when the change was asked
+ * for (`asked`), so approving would overwrite a change nobody reviewed.
+ */
+export function isStaleRequest(
+  kind: CashEditKind,
+  current: CashEditValues,
+  asked: CashEditValues,
+): boolean {
+  return diffCashEdit(kind, asked, current).length > 0;
+}
+
+export type Option = { id: string; name: string };
+
+/** Lookups that turn saved ids (category, payment method) into names. */
+export type EditOptions = {
+  expenseTypes?: Option[];
+  paymentModes?: Option[];
+};
+
+/** How one field's value reads to a person: ₱ amounts, names for ids, — for empty. */
+export function showEditValue(field: string, value: string | null, options?: EditOptions): string {
+  if (value === null || value === '') return '—';
+  if (field === 'amount') {
+    return `₱${parseFloat(value).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+  }
+  if (field === 'expenseTypeId') {
+    return options?.expenseTypes?.find((t) => t.id === value)?.name ?? 'Unknown category';
+  }
+  if (field === 'paymentModeId') {
+    return options?.paymentModes?.find((m) => m.id === value)?.name ?? 'Unknown method';
+  }
+  return value;
 }

@@ -1,0 +1,1 @@
+ALTER TYPE "public"."cash_edit_entity" ADD VALUE 'expense';

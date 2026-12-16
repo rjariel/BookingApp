@@ -62,6 +62,7 @@ export const cashEditEntity = pgEnum('cash_edit_entity', [
   'cash_report',
   'cash_income',
   'cash_withdrawal',
+  'expense',
 ]);
 export const cashEditStatus = pgEnum('cash_edit_status', [
   'pending',

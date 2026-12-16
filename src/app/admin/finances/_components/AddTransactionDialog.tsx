@@ -1,0 +1,259 @@
+'use client';
+
+import Link from 'next/link';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import CashReportForm from '../../cashflow/_components/CashReportForm';
+import IncomeForm from '../../cashflow/_components/IncomeForm';
+import WithdrawalForm from '../../cashflow/_components/WithdrawalForm';
+import type { IncomeSourceOption } from '../../cashflow/actions';
+import ExpenseForm from '../../expenses/_components/ExpenseForm';
+import { createExpense } from '../../expenses/actions';
+
+export type AddType = 'income' | 'eod' | 'expense' | 'cash_in' | 'withdrawal';
+
+type Option = { id: string; name: string };
+
+const ICON_PATHS: Record<AddType, ReactNode> = {
+  // trending up
+  income: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
+  // clipboard check
+  eod: (
+    <>
+      <path d="M9 4h6v3H9zM7 5H5v16h14V5h-2" />
+      <path d="M9 14l2 2 4-4" />
+    </>
+  ),
+  // receipt
+  expense: (
+    <>
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
+      <path d="M9 8h6M9 12h6" />
+    </>
+  ),
+  // arrow into tray
+  cash_in: (
+    <>
+      <path d="M12 3v11M8 10l4 4 4-4" />
+      <path d="M4 15v5h16v-5" />
+    </>
+  ),
+  // arrow out of tray
+  withdrawal: (
+    <>
+      <path d="M12 14V3M8 7l4-4 4 4" />
+      <path d="M4 15v5h16v-5" />
+    </>
+  ),
+};
+
+const LABELS: Record<AddType, string> = {
+  income: 'Income',
+  eod: 'EOD',
+  expense: 'Expenses',
+  cash_in: 'Cash In',
+  withdrawal: 'Withdrawal',
+};
+
+/**
+ * One "+ Add Transaction" button for every kind of money record. Each type
+ * shows its own existing form (same fields, validation and permissions as
+ * before); a first save goes straight in, no approval.
+ */
+export default function AddTransactionDialog({
+  types,
+  initialType,
+  today,
+  incomeSources,
+  eodToday,
+  expenseTypes,
+  paymentModes,
+  inventoryItems,
+}: {
+  /** The types this person may add. */
+  types: AddType[];
+  /** Open on load with this type (from `?add=`, e.g. the old Log expense link). */
+  initialType?: AddType | null;
+  today: string;
+  incomeSources: IncomeSourceOption[];
+  /** Today's EOD for this person: saved already, or confirmed by an admin. */
+  eodToday: { amount: string | null; locked: boolean };
+  expenseTypes: (Option & { isInventoryPurchase: boolean })[];
+  paymentModes: Option[];
+  inventoryItems: Option[];
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const uid = useId();
+  const first = types.find((t) => t !== 'income') ?? types[0] ?? 'expense';
+  const [type, setType] = useState<AddType>(
+    initialType && types.includes(initialType) ? initialType : first,
+  );
+  // Remount the form on every open so it starts empty.
+  const [formKey, setFormKey] = useState(0);
+
+  const open = (t?: AddType) => {
+    if (t) setType(t);
+    setFormKey((k) => k + 1);
+    dialogRef.current?.showModal();
+  };
+
+  // `?add=expense` (the old "Log expense" link) opens it once on arrival; a
+  // refresh after saving must not reopen it.
+  const autoOpened = useRef(false);
+  const openOnArrival = Boolean(initialType && types.includes(initialType));
+  useEffect(() => {
+    if (openOnArrival && !autoOpened.current) {
+      autoOpened.current = true;
+      dialogRef.current?.showModal();
+    }
+  }, [openOnArrival]);
+
+  if (types.length === 0) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => open()}
+        className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:opacity-80 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        + Add Transaction
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby={`${uid}-title`}
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-zinc-200 bg-white p-0 text-left text-zinc-900 shadow-xl backdrop:bg-black/50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+      >
+        <div className="space-y-5 p-5">
+          <div className="flex items-start justify-between gap-4">
+            <h2 id={`${uid}-title`} className="text-base font-semibold">
+              Add transaction
+            </h2>
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              aria-label="Close"
+              className="-m-1 rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              Transaction type
+            </legend>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {types.map((t) => {
+                const selected = t === type;
+                return (
+                  <label
+                    key={t}
+                    className={`flex cursor-pointer flex-col items-center gap-1 rounded-md border px-2 py-2.5 text-xs font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-900 dark:has-[:focus-visible]:ring-zinc-300 ${
+                      selected
+                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                        : 'border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${uid}-type`}
+                      value={t}
+                      checked={selected}
+                      onChange={() => {
+                        setType(t);
+                        setFormKey((k) => k + 1);
+                      }}
+                      className="sr-only"
+                    />
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-5 w-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {ICON_PATHS[t]}
+                    </svg>
+                    {LABELS[t]}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div key={`${type}-${formKey}`}>
+            {type === 'income' && (
+              <div className="space-y-3 text-sm">
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Income is the booking payment ledger, so it's recorded on the booking: open the
+                  booking and use <span className="font-medium">Record payment</span>. That keeps
+                  the booking's balance, add-ons and split payments right.
+                </p>
+                <Link
+                  href="/admin/bookings"
+                  className="inline-block rounded-md border border-zinc-200 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                >
+                  Go to bookings
+                </Link>
+              </div>
+            )}
+
+            {type === 'eod' &&
+              (eodToday.locked ? (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  An admin already confirmed today's EOD on the Audit page.
+                </p>
+              ) : eodToday.amount !== null ? (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  You saved today's EOD (₱
+                  {parseFloat(eodToday.amount).toLocaleString('en-PH', {
+                    minimumFractionDigits: 2,
+                  })}
+                  ). To correct it, use <span className="font-medium">Edit</span> on it in
+                  Transactions: an admin approves the change.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-500">Today's cash count, {today}.</p>
+                  <CashReportForm defaultDate={today} />
+                </div>
+              ))}
+
+            {type === 'expense' && (
+              <ExpenseForm
+                action={async (fd) => {
+                  const r = await createExpense(fd);
+                  return r.ok ? { ok: true, data: undefined } : r;
+                }}
+                expenseTypes={expenseTypes}
+                paymentModes={paymentModes}
+                inventoryItems={inventoryItems}
+                submitLabel="Save expense"
+                resetOnSuccess
+              />
+            )}
+
+            {type === 'cash_in' && (
+              <IncomeForm defaultDate={today} initialSources={incomeSources} />
+            )}
+
+            {type === 'withdrawal' && <WithdrawalForm defaultDate={today} />}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}

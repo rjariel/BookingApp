@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
+import DateField from '@/components/DateField';
 import { setOpeningBalance } from '../actions';
 
 interface Props {
@@ -74,10 +75,9 @@ export default function OpeningBalanceForm({ currentAmount, currentDate }: Props
         >
           As of date
         </label>
-        <input
+        <DateField
           id="opening-balance-date"
           name="date"
-          type="date"
           defaultValue={currentDate ?? ''}
           required
           className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"

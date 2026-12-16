@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import DateField from '@/components/DateField';
 import type { Option } from '@/lib/cash-edits';
 import EditEntryDialog from '../../cashflow/_components/EditEntryDialog';
 import {
@@ -95,11 +96,11 @@ export default async function Transactions({
         </label>
         <label className="flex flex-col gap-0.5 text-zinc-500">
           From
-          <input type="date" name="from" defaultValue={filters.from} className={INPUT} />
+          <DateField name="from" defaultValue={filters.from} className={INPUT} />
         </label>
         <label className="flex flex-col gap-0.5 text-zinc-500">
           To
-          <input type="date" name="to" defaultValue={filters.to} className={INPUT} />
+          <DateField name="to" defaultValue={filters.to} className={INPUT} />
         </label>
         <label className="flex flex-col gap-0.5 text-zinc-500">
           Category

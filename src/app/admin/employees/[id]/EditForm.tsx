@@ -1,6 +1,7 @@
 'use client';
 
 import { cloneElement, isValidElement, useActionState, useId, useTransition } from 'react';
+import DateField from '@/components/DateField';
 import PhotoUpload from '../_components/PhotoUpload';
 import { changeEmployeePassword, toggleEmployeeActive, updateEmployee } from '../actions';
 
@@ -133,12 +134,7 @@ export default function EditForm({ employee }: Props) {
         </Field>
 
         <Field label="Hire Date">
-          <input
-            name="hireDate"
-            type="date"
-            defaultValue={employee.hireDate ?? ''}
-            className={inputCls}
-          />
+          <DateField name="hireDate" defaultValue={employee.hireDate ?? ''} className={inputCls} />
         </Field>
 
         <div className="border-t border-zinc-100 dark:border-zinc-800" />

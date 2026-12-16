@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { ReactNode } from 'react';
+import DateField from '@/components/DateField';
 import { db } from '@/db';
 import {
   activityLog,
@@ -1157,9 +1158,9 @@ function RangeSummary({ from, to, totals }: { from: string; to: string; totals: 
     <section className="space-y-2">
       <form method="get" className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
         <input type="hidden" name="tab" value="overview" />
-        <input type="date" name="from" defaultValue={from} aria-label="From" className={DATE} />
+        <DateField name="from" defaultValue={from} aria-label="From" className={DATE} />
         <span>to</span>
-        <input type="date" name="to" defaultValue={to} aria-label="To" className={DATE} />
+        <DateField name="to" defaultValue={to} aria-label="To" className={DATE} />
         <button
           type="submit"
           className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"

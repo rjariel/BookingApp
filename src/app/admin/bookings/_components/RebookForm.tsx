@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { durationLabel } from '@/lib/booking-rules';
 import type { ActionResult } from '../actions';
@@ -88,13 +89,7 @@ export default function RebookForm({
         <div className="grid grid-cols-2 gap-4">
           <label className="block">
             <span className={labelCls}>Date *</span>
-            <input
-              type="date"
-              name="startDate"
-              defaultValue={defaultDate}
-              className={inputCls}
-              required
-            />
+            <DateField name="startDate" defaultValue={defaultDate} className={inputCls} required />
           </label>
           <label className="block">
             <span className={labelCls}>Time *</span>

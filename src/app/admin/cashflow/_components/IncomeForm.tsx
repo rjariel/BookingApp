@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import DateField from '@/components/DateField';
 import { createIncomeEntry, type IncomeSourceOption, listIncomeSources } from '../actions';
 
 const peso = (n: number) =>
@@ -88,12 +89,11 @@ export default function IncomeForm({
             >
               Date
             </label>
-            <input
+            <DateField
               id="income-date"
               name="date"
-              type="date"
               defaultValue={defaultDate}
-              onChange={(e) => onDateChange(e.target.value)}
+              onChange={(v) => onDateChange(v)}
               required
               className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"
             />

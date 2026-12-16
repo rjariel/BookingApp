@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
+import DateField from '@/components/DateField';
 import MonthCalendar from '@/components/MonthCalendar';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { durationLabel, usesStudioTime } from '@/lib/booking-rules';
@@ -574,12 +575,11 @@ export default function BookingForm({
             </label>
             <label className="block">
               <span className={labelCls}>Date paid *</span>
-              <input
-                type="date"
+              <DateField
                 name="paidOn"
                 max={todayPh}
                 value={paidOn}
-                onChange={(e) => setPaidOnOverride(e.target.value || null)}
+                onChange={(v) => setPaidOnOverride(v || null)}
                 className={inputCls}
                 required
               />

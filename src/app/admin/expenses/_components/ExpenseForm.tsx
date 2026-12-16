@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
+import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import type { ActionResult } from '../actions';
 
@@ -118,7 +119,7 @@ export default function ExpenseForm({
         <span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
           Date *
         </span>
-        <input name="spentOn" type="date" required defaultValue={todayStr} className={inputCls} />
+        <DateField name="spentOn" required defaultValue={todayStr} className={inputCls} />
       </label>
 
       <label className="block">

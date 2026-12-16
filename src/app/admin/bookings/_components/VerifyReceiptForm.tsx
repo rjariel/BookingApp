@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { phDateStr } from '@/lib/timezone';
 
@@ -60,9 +61,8 @@ export default function VerifyReceiptForm({ claimedAmount, sentOn, paymentModes,
         </fieldset>
         <label className="text-xs text-zinc-500">
           Date paid
-          <input
+          <DateField
             name="paidOn"
-            type="date"
             max={phDateStr()}
             defaultValue={sentOn}
             className={`${fieldCls} mt-1`}

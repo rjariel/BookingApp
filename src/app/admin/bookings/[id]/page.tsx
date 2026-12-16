@@ -16,7 +16,11 @@ import {
   paymentModes,
   users,
 } from '@/db/schema';
-import { loadBookingPayments } from '@/lib/booking-payments';
+import {
+  type BookingPaymentRow,
+  loadBookingPayments,
+  type PaymentBucket,
+} from '@/lib/booking-payments';
 import {
   canEditBookingAddons,
   canEditBookingItems,
@@ -205,6 +209,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   // earlier day than the shoot. Unlike isAdvanceBooking(), this doesn't
   // depend on today, so it still shows after the shoot.
   const firstPaidAt = payments.find((p) => p.amount > 0)?.paidAt ?? null;
+  const packagePaidBy = paidBy(payments, 'package') ?? booking.paymentMode?.name ?? null;
   const advanceFrom = firstPaidAt ?? booking.createdAt;
   const isAdvance = phDateStr(advanceFrom) < phDateStr(booking.startsAt);
 
@@ -467,10 +472,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-zinc-500">
                 Package balance
-                {booking.paymentMode?.name && (
-                  <span className="ml-1.5 text-xs text-zinc-400">
-                    paid by {booking.paymentMode.name}
-                  </span>
+                {packagePaidBy && (
+                  <span className="ml-1.5 text-xs text-zinc-400">paid by {packagePaidBy}</span>
                 )}
               </span>
               <span
@@ -556,6 +559,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             }))}
             addonsPaid={addonsAmountPaidNum}
             paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
+            paidByLabel={paidBy(payments, 'addons')}
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
             canEditItems={canEditAddons}
@@ -688,4 +692,27 @@ function Detail({
       </div>
     </div>
   );
+}
+
+/**
+ * How a bucket was paid, from its ledger rows: one method's name, or each
+ * method with its amount when it was split (e.g. "GCash ₱150.00 · Cash ₱100.00").
+ * A payment with no method recorded counts as Cash, as in the audit.
+ */
+function paidBy(payments: BookingPaymentRow[], bucket: PaymentBucket): string | null {
+  const byMode = new Map<string, number>();
+  for (const p of payments) {
+    if (p.bucket !== bucket) continue;
+    const mode = p.mode ?? 'Cash';
+    byMode.set(mode, (byMode.get(mode) ?? 0) + p.amount);
+  }
+  const parts = [...byMode].filter(([, amount]) => amount >= 0.01);
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0]?.[0] ?? null;
+  return parts
+    .map(
+      ([mode, amount]) =>
+        `${mode} ₱${amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`,
+    )
+    .join(' · ');
 }

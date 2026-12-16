@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
 import { bookingPayments, bookings, clients, packages, paymentModes, users } from '@/db/schema';
 import { salesCountedOn } from '@/lib/audit';
+import { type PaymentSplit, splitRows } from '@/lib/payment-splits';
 import { overpaidAmount } from '@/lib/pricing';
 import { PH_TIMEZONE } from '@/lib/timezone';
 
@@ -44,18 +45,29 @@ export async function recordBucketChange(
     recordedBy: string | null;
     /** When the money was collected, if not now (a payment entered late). */
     paidAt?: Date;
+    /**
+     * Parts of an increase paid with other methods (checked with `splitError`
+     * first). Each becomes its own row; the rest stays on `newModeId`.
+     */
+    splits?: PaymentSplit[];
   },
 ): Promise<void> {
   const delta = round2(change.newAmount - change.oldAmount);
   if (delta !== 0) {
-    await ex.insert(bookingPayments).values({
-      bookingId: change.bookingId,
-      bucket: change.bucket,
-      amount: delta.toFixed(2),
-      paymentModeId: change.newModeId,
-      recordedBy: change.recordedBy,
-      ...(change.paidAt && { paidAt: change.paidAt }),
-    });
+    const rows =
+      delta > 0 && change.splits && change.splits.length > 0
+        ? splitRows(delta, change.newModeId, change.splits)
+        : [{ modeId: change.newModeId, amount: delta }];
+    for (const r of rows) {
+      await ex.insert(bookingPayments).values({
+        bookingId: change.bookingId,
+        bucket: change.bucket,
+        amount: r.amount.toFixed(2),
+        paymentModeId: r.modeId,
+        recordedBy: change.recordedBy,
+        ...(change.paidAt && { paidAt: change.paidAt }),
+      });
+    }
   } else if ((change.newModeId ?? null) !== (change.oldModeId ?? null)) {
     const [latest] = await ex
       .select({ id: bookingPayments.id })

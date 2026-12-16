@@ -31,6 +31,7 @@ import {
   SlotTakenError,
 } from '@/lib/online-availability';
 import { BOOKING_STEP_MIN } from '@/lib/online-booking';
+import { type PaymentSplit, parsePaymentSplits, splitError } from '@/lib/payment-splits';
 import { requireModule } from '@/lib/permissions';
 import {
   addonUnitPrice,
@@ -820,6 +821,10 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
     return { ok: false, error: 'Select how the payment was made.' };
   }
 
+  const oldPackagePaid = parseFloat(booking.amountPaid) - addonsAmountPaid;
+  const split = await checkSplits(formData, packagePaid - oldPackagePaid, raw.data.paymentModeId);
+  if (!split.ok) return { ok: false, error: split.error };
+
   const combinedPaid = packagePaid + addonsAmountPaid;
   const paymentStatus = combinedPaid <= 0 ? 'unpaid' : combinedPaid >= total ? 'paid' : 'partial';
   // No upper limit: paying more than the total saves as entered and shows as
@@ -844,12 +849,13 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
     await recordBucketChange(tx, {
       bookingId: id,
       bucket: 'package',
-      oldAmount: parseFloat(booking.amountPaid) - addonsAmountPaid,
+      oldAmount: oldPackagePaid,
       newAmount: packagePaid,
       oldModeId: booking.paymentModeId,
       newModeId,
       recordedBy: actorId,
       paidAt: paid.paidAt,
+      splits: split.splits,
     });
   });
 
@@ -861,6 +867,7 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
     summary: {
       amountPaid: combinedPaid,
       paymentStatus,
+      ...(split.splits.length > 0 && { splits: split.splits }),
       ...(raw.data.paidOn && { paidOn: raw.data.paidOn }),
       ...(overpaidBy > 0 && { overpaidBy }),
     },
@@ -869,6 +876,35 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
   revalidatePath(`/admin/bookings/${id}`);
   revalidatePath('/admin');
   return { ok: true, data: undefined };
+}
+
+/**
+ * The form's split payment (`paymentSplits`), checked against the amount being
+ * collected now: every method must exist and differ from the main method, and
+ * the main method keeps the rest.
+ */
+async function checkSplits(
+  formData: FormData,
+  collecting: number,
+  mainModeId: string | null | undefined,
+): Promise<{ ok: true; splits: PaymentSplit[] } | { ok: false; error: string }> {
+  const parsed = parsePaymentSplits(formData.get('paymentSplits'));
+  if (!parsed.ok) return parsed;
+  const { splits } = parsed;
+  const error = splitError(splits, collecting);
+  if (error) return { ok: false, error };
+  if (splits.length === 0) return parsed;
+  const ids = [...new Set(splits.map((s) => s.modeId))];
+  if (ids.length !== splits.length || (mainModeId && ids.includes(mainModeId))) {
+    return { ok: false, error: 'Use each payment method only once in a split.' };
+  }
+  const found = await db
+    .select({ id: paymentModes.id })
+    .from(paymentModes)
+    .where(inArray(paymentModes.id, ids));
+  if (found.length !== ids.length)
+    return { ok: false, error: 'A split payment method was not found.' };
+  return parsed;
 }
 
 // ── saveBookingAddons (add-on lines + add-ons payment, one form) ────────
@@ -992,6 +1028,8 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
   if (!paid.ok) return { ok: false, error: paid.error };
 
   const currentAddonsPaid = parseFloat(booking.addonsAmountPaid);
+  const split = await checkSplits(formData, newAddonsPaid - currentAddonsPaid, modeId);
+  if (!split.ok) return { ok: false, error: split.error };
   const newAmountPaid = parseFloat(booking.amountPaid) + (newAddonsPaid - currentAddonsPaid);
   const paymentStatus = paymentStatusFor(amountTotal, newAmountPaid);
   const newModeId = newAddonsPaid > 0 ? modeId : null;
@@ -1030,6 +1068,7 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
       newModeId,
       recordedBy: actorId,
       paidAt: paid.paidAt,
+      splits: split.splits,
     });
   });
 

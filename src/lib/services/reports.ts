@@ -12,6 +12,7 @@ import {
   bookingPayments,
   bookings,
   cashAdvances,
+  cashEditRequests,
   cashIncome,
   cashReports,
   cashWithdrawals,
@@ -476,6 +477,8 @@ export interface AuditDay {
   cashIncomeRecorded: number;
   /** Set when an admin corrected (or filed) this day's EOD on the Audit page. */
   eodEdit: AuditEodEdit | null;
+  /** A change to this day's saved EOD waiting in Finance → Approvals (not in any total yet). */
+  eodPending: AuditEodPending | null;
   /** Who filed the day's EOD report(s), when, and their notes (display only). */
   eodFilings: AuditEodFiling[];
   /** Reported EOD − expected drawer cash. */
@@ -487,6 +490,13 @@ export interface AuditEodFiling {
   /** ISO timestamp of the first save. */
   filedAt: string;
   notes: string | null;
+}
+
+export interface AuditEodPending {
+  requestedBy: string | null;
+  /** Proposed EOD amount. */
+  amount: number;
+  reason: string;
 }
 
 export interface AuditEodEdit {
@@ -713,6 +723,33 @@ async function loadAuditDays(
     (dailyCashExpenses.get(date) ?? 0) +
     (dailyWithdrawals.get(date) ?? 0) +
     (dailyAdvancesOut.get(date) ?? 0);
+  // Pending EOD corrections, shown in the day so nobody files the same one twice.
+  const pendingRows = await db
+    .select({
+      date: cashReports.date,
+      newValues: cashEditRequests.newValues,
+      reason: cashEditRequests.reason,
+      requestedBy: users.name,
+    })
+    .from(cashEditRequests)
+    .innerJoin(cashReports, eq(cashEditRequests.entityId, cashReports.id))
+    .leftJoin(users, eq(cashEditRequests.requestedBy, users.id))
+    .where(
+      and(
+        eq(cashEditRequests.entityType, 'cash_report'),
+        eq(cashEditRequests.status, 'pending'),
+        gte(cashReports.date, flowStart),
+        lt(cashReports.date, endExclusive),
+      ),
+    );
+  const dailyEodPending = new Map<string, AuditEodPending>();
+  for (const row of pendingRows) {
+    dailyEodPending.set(row.date, {
+      requestedBy: row.requestedBy,
+      amount: parseFloat(row.newValues.amount ?? '0'),
+      reason: row.reason,
+    });
+  }
   const dailyEodEdit = new Map<string, AuditEodEdit>();
   const dailyEodFilings = new Map<string, AuditEodFiling[]>();
   for (const row of reportRows) {
@@ -788,6 +825,7 @@ async function loadAuditDays(
       reported,
       cashIncomeRecorded: round2(dailyCashIncome.get(date) ?? 0),
       eodEdit: dailyEodEdit.get(date) ?? null,
+      eodPending: dailyEodPending.get(date) ?? null,
       eodFilings: dailyEodFilings.get(date) ?? [],
       variance: reported === null || expected === null ? null : round2(reported - expected),
     });

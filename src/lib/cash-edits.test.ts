@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { diffCashEdit, isStaleRequest, normalizeAmount, normalizeText } from './cash-edits';
+import {
+  AUDIT_CONFIRM_KEY,
+  diffCashEdit,
+  isStaleRequest,
+  normalizeAmount,
+  normalizeText,
+} from './cash-edits';
 
 describe('normalizeAmount', () => {
   it('gives saved and typed amounts the same shape', () => {
@@ -73,5 +79,20 @@ describe('isStaleRequest', () => {
   it('ignores fields the kind cannot edit', () => {
     const eod = { date: '2026-12-10', amount: '3880.00', notes: null };
     expect(isStaleRequest('cash_report', { ...eod, date: '2026-12-11' }, eod)).toBe(false);
+  });
+});
+
+describe('Audit EOD confirm flag', () => {
+  const saved = { date: '2026-12-15', amount: '5000.00', notes: null };
+  it('is not a changed field and never makes a request stale', () => {
+    const asked = { ...saved, [AUDIT_CONFIRM_KEY]: 'true' };
+    expect(diffCashEdit('cash_report', saved, asked)).toEqual([]);
+    expect(isStaleRequest('cash_report', saved, asked)).toBe(false);
+  });
+  it('shows only the amount when the correction changes it', () => {
+    const asked = { ...saved, amount: '5100.00', [AUDIT_CONFIRM_KEY]: 'true' };
+    expect(diffCashEdit('cash_report', saved, asked)).toEqual([
+      { field: 'amount', from: '5000.00', to: '5100.00' },
+    ]);
   });
 });

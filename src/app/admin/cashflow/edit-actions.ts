@@ -14,8 +14,9 @@ import {
   expenseTypes,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { type Entry, loadEntry } from '@/lib/cash-edit-entries';
+import { createEditRequest, type Entry, loadEntry } from '@/lib/cash-edit-entries';
 import {
+  AUDIT_CONFIRM_KEY,
   CASH_EDIT_KINDS,
   type CashEditKind,
   type CashEditValues,
@@ -41,7 +42,13 @@ function required(values: CashEditValues, field: string): string {
   return value;
 }
 
-async function applyValues(tx: Tx, kind: CashEditKind, id: string, values: CashEditValues) {
+async function applyValues(
+  tx: Tx,
+  kind: CashEditKind,
+  id: string,
+  values: CashEditValues,
+  request: { requestedBy: string; reason: string },
+) {
   if (kind === 'cash_report') {
     await tx
       .update(cashReports)
@@ -50,6 +57,13 @@ async function applyValues(tx: Tx, kind: CashEditKind, id: string, values: CashE
         notes: values.notes ?? null,
         // Keep the staff's first count, like the Audit page's EOD override does.
         originalAmount: sql`coalesce(${cashReports.originalAmount}, ${cashReports.amountReported})`,
+        // Asked from Audit → Edit EOD: approving it also confirms the day, as
+        // that edit always did (the admin who audited it, and why).
+        ...(values[AUDIT_CONFIRM_KEY] === 'true' && {
+          editedBy: request.requestedBy,
+          editedAt: new Date(),
+          editReason: request.reason,
+        }),
       })
       .where(eq(cashReports.id, id));
   } else if (kind === 'cash_income') {
@@ -84,14 +98,6 @@ async function applyValues(tx: Tx, kind: CashEditKind, id: string, values: CashE
       })
       .where(eq(cashWithdrawals.id, id));
   }
-}
-
-function pendingFor(kind: CashEditKind, id: string) {
-  return and(
-    eq(cashEditRequests.entityType, kind),
-    eq(cashEditRequests.entityId, id),
-    eq(cashEditRequests.status, 'pending'),
-  );
 }
 
 // ── Parsing ────────────────────────────────────────────────────────────
@@ -257,57 +263,15 @@ export async function submitCashEdit(
     }
   }
 
-  // One pending request per entry. Your own waiting request is replaced by the
-  // new one; someone else's blocks it, so two changes never race each other.
-  const result = await db.transaction(async (tx) => {
-    const [waiting] = await tx
-      .select({ id: cashEditRequests.id, requestedBy: cashEditRequests.requestedBy })
-      .from(cashEditRequests)
-      .where(pendingFor(kind, id))
-      .for('update')
-      .limit(1);
-    if (waiting && waiting.requestedBy !== actorId) return { blocked: true as const };
-    if (waiting) {
-      await tx
-        .update(cashEditRequests)
-        .set({ status: 'superseded' })
-        .where(eq(cashEditRequests.id, waiting.id));
-    }
-    const [row] = await tx
-      .insert(cashEditRequests)
-      .values({
-        entityType: kind,
-        entityId: id,
-        requestedBy: actorId,
-        reason: changeReason,
-        oldValues: entry.values,
-        newValues: values,
-      })
-      .returning({ id: cashEditRequests.id });
-    return { blocked: false as const, requestId: row?.id ?? null };
-  });
-  if (result.blocked) {
-    return {
-      ok: false,
-      error: 'Someone else already asked to change this entry. Wait for an admin to decide on it.',
-    };
-  }
-  if (!result.requestId) return { ok: false, error: 'Failed to send the request.' };
-
-  await logActivity({
+  const created = await createEditRequest({
+    kind,
+    id,
+    entry,
+    values,
+    reason: changeReason,
     actorId,
-    action: 'edit_requested',
-    entityType: kind,
-    entityId: id,
-    summary: {
-      requestId: result.requestId,
-      date: entry.date,
-      changes,
-      oldValues: entry.values,
-      newValues: values,
-      reason: changeReason,
-    },
   });
+  if (!created.ok) return created;
   revalidate();
   return { ok: true, data: { status: 'requested' } };
 }
@@ -369,7 +333,7 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       if (isStaleRequest(request.entityType, entry.values, request.oldValues)) {
         return { request, entry, outcome: 'stale' as const };
       }
-      await applyValues(tx, request.entityType, request.entityId, request.newValues);
+      await applyValues(tx, request.entityType, request.entityId, request.newValues, request);
     }
     await tx
       .update(cashEditRequests)

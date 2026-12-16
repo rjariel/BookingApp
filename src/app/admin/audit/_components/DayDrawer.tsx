@@ -443,13 +443,14 @@ function EodSection({
         </ul>
       )}
       {isAdmin ? (
-        // Admins confirm, correct or file the count; a reason is required and the day locks.
+        // Admins file a missing count (saves now) or ask to correct a saved one (needs approval).
         <EodOverride
           key={d.date}
           date={d.date}
           reported={d.reported}
           expected={d.expectedCash}
           edit={d.eodEdit}
+          pending={d.eodPending}
           onSaved={onSaved}
         />
       ) : (

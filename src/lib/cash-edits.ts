@@ -13,6 +13,13 @@ export const CASH_EDIT_KINDS = [
 ] as const;
 export type CashEditKind = (typeof CASH_EDIT_KINDS)[number];
 
+/**
+ * Extra key on an EOD request filed from Audit → Edit EOD: approving it also
+ * confirms (locks) the day, as that edit always did. Not an editable field, so
+ * diffs and stale checks ignore it.
+ */
+export const AUDIT_CONFIRM_KEY = 'auditConfirm';
+
 /** Editable fields of one entry, as strings (amount always 2 decimals). */
 export type CashEditValues = Record<string, string | null>;
 

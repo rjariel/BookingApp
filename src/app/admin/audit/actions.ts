@@ -8,6 +8,8 @@ import { db } from '@/db';
 import { cashReports, monthlyOpeningCash } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { isOpeningCashTracked, OPENING_CASH_START_MONTH } from '@/lib/audit';
+import { createEditRequest, loadEntry } from '@/lib/cash-edit-entries';
+import { AUDIT_CONFIRM_KEY, diffCashEdit } from '@/lib/cash-edits';
 import { requireModule } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 
@@ -84,12 +86,16 @@ const eodOverrideSchema = z.object({
 });
 
 /**
- * Admin override of a day's EOD cash count, after auditing the day and
- * confirming the real figure with the staff. Corrects the day's report, or
- * files one when staff never did. The staff's first figure is kept in
- * `original_amount`, and the day is locked against staff resubmission.
+ * Admin correction of a day's EOD cash count, after auditing the day with the
+ * staff. A day with no EOD yet is filed straight away (a first entry, like any
+ * other). A saved EOD is never changed here: the correction becomes a change
+ * request in Finance → Approvals, and the saved count stays in every total
+ * until another admin approves it. Approving also locks the day against staff
+ * resubmission and keeps the staff's first count in `original_amount`.
  */
-export async function overrideDayEod(formData: FormData): Promise<ActionResult> {
+export async function overrideDayEod(
+  formData: FormData,
+): Promise<ActionResult<{ status: 'saved' | 'requested' }>> {
   const actorId = await requireModule('cashflow');
   const session = await auth();
   if (session?.user?.role !== 'admin') return { ok: false, error: 'Admin access required.' };
@@ -106,57 +112,69 @@ export async function overrideDayEod(formData: FormData): Promise<ActionResult> 
   if (date > phDateStr()) return { ok: false, error: "You can't set the EOD for a future day." };
 
   const existing = await db
-    .select({
-      id: cashReports.id,
-      amountReported: cashReports.amountReported,
-      originalAmount: cashReports.originalAmount,
-    })
+    .select({ id: cashReports.id })
     .from(cashReports)
     .where(eq(cashReports.date, date));
   if (existing.length > 1) {
     return {
       ok: false,
-      error: 'This day has more than one EOD report. Fix it in Cashflow first.',
+      error: 'This day has more than one EOD report. Fix it in Finance → Transactions first.',
     };
   }
 
-  const edit = {
-    amountReported: amount.toFixed(2),
-    editedBy: actorId,
-    editedAt: new Date(),
-    editReason: reason,
-  };
   const [report] = existing;
-  let reportId: string | null;
   if (report) {
-    await db
-      .update(cashReports)
-      .set({ ...edit, originalAmount: report.originalAmount ?? report.amountReported })
-      .where(eq(cashReports.id, report.id));
-    reportId = report.id;
-  } else {
-    const [row] = await db
-      .insert(cashReports)
-      .values({ date, staffId: actorId, ...edit })
-      .returning({ id: cashReports.id });
-    reportId = row?.id ?? null;
+    const entry = await loadEntry(db, 'cash_report', report.id);
+    if (!entry) return { ok: false, error: 'That EOD report no longer exists.' };
+    const values = {
+      ...entry.values,
+      amount: amount.toFixed(2),
+      [AUDIT_CONFIRM_KEY]: 'true',
+    };
+    if (diffCashEdit('cash_report', entry.values, values).length === 0) {
+      return { ok: false, error: 'That is the amount already saved. Nothing to change.' };
+    }
+    const created = await createEditRequest({
+      kind: 'cash_report',
+      id: report.id,
+      entry,
+      values,
+      reason,
+      actorId,
+    });
+    if (!created.ok) return created;
+    revalidateFinance();
+    return { ok: true, data: { status: 'requested' } };
   }
+
+  // No EOD for the day yet: filing one is a first entry and goes straight in.
+  const [row] = await db
+    .insert(cashReports)
+    .values({
+      date,
+      staffId: actorId,
+      amountReported: amount.toFixed(2),
+      editedBy: actorId,
+      editedAt: new Date(),
+      editReason: reason,
+    })
+    .returning({ id: cashReports.id });
 
   await logActivity({
     actorId,
     action: 'eod_override',
     entityType: 'cash_report',
-    entityId: reportId,
-    summary: {
-      date,
-      from: report ? parseFloat(report.amountReported) : null,
-      to: amount,
-      reason,
-    },
+    entityId: row?.id ?? null,
+    summary: { date, from: null, to: amount, reason },
   });
 
+  revalidateFinance();
+  return { ok: true, data: { status: 'saved' } };
+}
+
+function revalidateFinance() {
   revalidatePath('/admin/audit');
-  revalidatePath('/admin/cashflow');
   revalidatePath('/admin/finances');
-  return { ok: true, data: undefined };
+  revalidatePath('/admin/reports');
+  revalidatePath('/admin');
 }

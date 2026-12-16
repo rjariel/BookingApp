@@ -2,7 +2,7 @@
 
 import { format, parseISO } from 'date-fns';
 import { useState, useTransition } from 'react';
-import type { AuditEodEdit } from '@/lib/services/reports';
+import type { AuditEodEdit, AuditEodPending } from '@/lib/services/reports';
 import { overrideDayEod } from '../actions';
 import { fmt, fmtSigned, UI, varianceClasses } from './shared';
 
@@ -11,13 +11,16 @@ const INPUT =
 
 /**
  * Admin-only: correct a day's EOD cash count after auditing it with the staff
- * (or file it when staff never did). Shows who changed it, from what, and why.
+ * (or file it when staff never did). Filing a missing EOD saves at once; a
+ * correction to a saved one is a change request another admin approves in
+ * Finance → Approvals. Shows who changed it, from what, and why.
  */
 export function EodOverride({
   date,
   reported,
   expected,
   edit,
+  pending,
   onSaved,
 }: {
   date: string;
@@ -25,11 +28,13 @@ export function EodOverride({
   /** Cash the records say the drawer should hold; shown with a live variance as the admin types. */
   expected: number | null;
   edit: AuditEodEdit | null;
+  pending: AuditEodPending | null;
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [sent, setSent] = useState(false);
+  const [isPending, startTransition] = useTransition();
   const [amount, setAmount] = useState(reported === null ? '' : String(reported));
   const typed = amount.trim() === '' ? null : Number(amount);
   const liveVariance =
@@ -46,6 +51,7 @@ export function EodOverride({
         return;
       }
       setEditing(false);
+      setSent(res.data.status === 'requested');
       onSaved();
     });
   };
@@ -67,10 +73,34 @@ export function EodOverride({
         </p>
       )}
 
+      {pending && (
+        <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <span className="font-medium">
+            Waiting for approval: {fmt(pending.amount)}
+            {pending.requestedBy ? ` (asked by ${pending.requestedBy})` : ''}
+          </span>
+          <span className="block text-amber-800/80 dark:text-amber-300/80">
+            “{pending.reason}” · The saved count stays until another admin approves it in{' '}
+            <a href="/admin/finances?tab=approvals" className="underline">
+              Finance → Approvals
+            </a>
+            .
+          </span>
+        </p>
+      )}
+      {sent && !pending && (
+        <p role="status" className="mb-2 text-xs text-emerald-700 dark:text-emerald-400">
+          Sent for approval. The saved count stays until another admin approves it.
+        </p>
+      )}
+
       {!editing ? (
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setEditing(true);
+            setSent(false);
+          }}
           className={reported === null ? UI.primaryButton : UI.secondaryButton}
         >
           {reported === null ? 'Enter EOD' : 'Edit EOD'}
@@ -109,7 +139,7 @@ export function EodOverride({
             </p>
           )}
           <label className="flex flex-col gap-1 text-xs text-zinc-500">
-            Reason (required)
+            {reported === null ? 'Reason (required)' : 'Reason for change (required)'}
             <input
               name="reason"
               type="text"
@@ -121,15 +151,23 @@ export function EodOverride({
             />
           </label>
           <p className="text-xs text-zinc-500">
-            Staff can’t change this day’s EOD after you save. The staff’s first count is kept.
+            {reported === null
+              ? 'Saves now and locks the day: staff can’t file an EOD for it after this.'
+              : 'Changes to a saved EOD need another admin’s approval. The saved count stays until then; once approved, the day locks and the staff’s first count is kept.'}
           </p>
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={pending}
+              disabled={isPending}
               className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
             >
-              {pending ? 'Saving…' : 'Save EOD'}
+              {isPending
+                ? reported === null
+                  ? 'Saving…'
+                  : 'Sending…'
+                : reported === null
+                  ? 'Save EOD'
+                  : 'Submit for approval'}
             </button>
             <button
               type="button"

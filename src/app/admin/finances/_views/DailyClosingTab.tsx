@@ -77,9 +77,11 @@ export default function DailyClosingTab({
               Today
             </button>
           )}
-          <Link href="/admin/audit" className="ml-auto text-sm text-zinc-500 underline">
-            Audit calendar
-          </Link>
+          {isAdmin && (
+            <Link href="/admin/audit" className="ml-auto text-sm text-zinc-500 underline">
+              Audit calendar
+            </Link>
+          )}
         </div>
         <DailyClosing key={date} date={date} onChanged={changed} showSettings={isAdmin} />
       </div>

@@ -1,12 +1,13 @@
-import { auth } from '@/auth';
-import { requireModule } from '@/lib/permissions';
+import { requireAdminPage } from '@/lib/permissions';
 import { AuditClient } from './_components/AuditClient';
 
 export const metadata = { title: 'Audit' };
 
 export default async function AuditPage() {
-  await requireModule('cashflow');
-  const session = await auth();
+  // Admin-only: staff count the drawer blind, and the Audit page's per-day
+  // figures would let them work out expected cash. Staff file EOD and submit
+  // Daily Closing from Finance.
+  await requireAdminPage();
 
-  return <AuditClient isAdmin={session?.user?.role === 'admin'} />;
+  return <AuditClient isAdmin />;
 }

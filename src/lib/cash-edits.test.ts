@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { diffCashEdit, isStaleRequest, normalizeAmount, normalizeText } from './cash-edits';
+import {
+  changedValues,
+  diffCashEdit,
+  isStaleRequest,
+  normalizeAmount,
+  normalizeText,
+} from './cash-edits';
 
 describe('normalizeAmount', () => {
   it('gives saved and typed amounts the same shape', () => {
@@ -73,5 +79,39 @@ describe('isStaleRequest', () => {
   it('ignores fields the kind cannot edit', () => {
     const eod = { date: '2026-12-10', amount: '3880.00', notes: null };
     expect(isStaleRequest('cash_report', { ...eod, date: '2026-12-11' }, eod)).toBe(false);
+  });
+});
+
+describe('changedValues', () => {
+  const expense = {
+    date: '2026-12-15',
+    amount: '500.00',
+    expenseTypeId: 'salary',
+    paymentModeId: 'cash',
+    description: 'Salary',
+  };
+
+  it('a description fix writes only the description, never the amount', () => {
+    const after = { ...expense, description: 'Joel Salary' };
+    expect(changedValues('expense', expense, after)).toEqual({ description: 'Joel Salary' });
+  });
+
+  it('an EOD notes fix leaves the amount alone', () => {
+    const before = { date: '2026-12-15', amount: '5278.00', notes: null };
+    expect(changedValues('cash_report', before, { ...before, notes: 'recount' })).toEqual({
+      notes: 'recount',
+    });
+  });
+
+  it('writes only the fields that changed, with their new values', () => {
+    const after = { ...expense, amount: '450.00', paymentModeId: null };
+    expect(changedValues('expense', expense, after)).toEqual({
+      amount: '450.00',
+      paymentModeId: null,
+    });
+  });
+
+  it('writes nothing when nothing changed, and ignores keys that are not fields', () => {
+    expect(changedValues('expense', expense, { ...expense, auditConfirm: 'true' })).toEqual({});
   });
 });

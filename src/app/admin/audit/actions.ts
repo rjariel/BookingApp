@@ -8,6 +8,7 @@ import { db } from '@/db';
 import { cashReports, monthlyOpeningCash } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { isOpeningCashTracked, OPENING_CASH_START_MONTH } from '@/lib/audit';
+import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 
@@ -105,42 +106,46 @@ export async function overrideDayEod(formData: FormData): Promise<ActionResult> 
   const { date, amount, reason } = parsed.data;
   if (date > phDateStr()) return { ok: false, error: "You can't set the EOD for a future day." };
 
-  const existing = await db
-    .select({
-      id: cashReports.id,
-      amountReported: cashReports.amountReported,
-      originalAmount: cashReports.originalAmount,
-    })
-    .from(cashReports)
-    .where(eq(cashReports.date, date));
-  if (existing.length > 1) {
-    return {
-      ok: false,
-      error: 'This day has more than one EOD report. Fix it in Cashflow first.',
-    };
-  }
-
   const edit = {
     amountReported: amount.toFixed(2),
     editedBy: actorId,
     editedAt: new Date(),
     editReason: reason,
   };
-  const [report] = existing;
-  let reportId: string | null;
-  if (report) {
-    await db
-      .update(cashReports)
-      .set({ ...edit, originalAmount: report.originalAmount ?? report.amountReported })
-      .where(eq(cashReports.id, report.id));
-    reportId = report.id;
-  } else {
-    const [row] = await db
+  // Takes turns per day with the staff EOD submit, so a double submit can't
+  // file two reports for one day.
+  const result = await db.transaction(async (tx) => {
+    await lockKey(tx, `eod:${date}`);
+    const existing = await tx
+      .select({
+        id: cashReports.id,
+        amountReported: cashReports.amountReported,
+        originalAmount: cashReports.originalAmount,
+      })
+      .from(cashReports)
+      .where(eq(cashReports.date, date));
+    if (existing.length > 1) return { ok: false as const };
+    const [report] = existing;
+    if (report) {
+      await tx
+        .update(cashReports)
+        .set({ ...edit, originalAmount: report.originalAmount ?? report.amountReported })
+        .where(eq(cashReports.id, report.id));
+      return { ok: true as const, report, reportId: report.id };
+    }
+    const [row] = await tx
       .insert(cashReports)
       .values({ date, staffId: actorId, ...edit })
       .returning({ id: cashReports.id });
-    reportId = row?.id ?? null;
+    return { ok: true as const, report: null, reportId: row?.id ?? null };
+  });
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: 'This day has more than one EOD report. Fix it in Cashflow first.',
+    };
   }
+  const { report, reportId } = result;
 
   await logActivity({
     actorId,

@@ -833,7 +833,21 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
 
   const newModeId = packagePaid > 0 ? raw.data.paymentModeId || null : null;
 
-  await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    const now = await lockPaid(tx, id);
+    if (!now) return 'changed' as const;
+    if (
+      !samePeso(now.amountPaid, booking.amountPaid) ||
+      !samePeso(now.addonsAmountPaid, booking.addonsAmountPaid) ||
+      now.paymentModeId !== booking.paymentModeId
+    ) {
+      // This same save already went through (double submit): record nothing more.
+      if (samePeso(now.amountPaid, combinedPaid) && now.paymentModeId === newModeId) {
+        return 'already' as const;
+      }
+      return 'changed' as const;
+    }
+
     await tx
       .update(bookings)
       .set({
@@ -857,7 +871,10 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
       paidAt: paid.paidAt,
       splits: split.splits,
     });
+    return 'saved' as const;
   });
+  if (outcome === 'changed') return { ok: false, error: PAYMENT_CHANGED };
+  if (outcome === 'already') return { ok: true, data: undefined };
 
   await logActivity({
     actorId,
@@ -877,6 +894,34 @@ export async function updateBookingPayment(id: string, formData: FormData): Prom
   revalidatePath('/admin');
   return { ok: true, data: undefined };
 }
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * The booking's paid amounts, locked until the transaction ends. A payment
+ * save re-checks them here: two saves of the same payment (double click,
+ * retry, second tab) can't both add it to the ledger.
+ */
+async function lockPaid(tx: Tx, id: string) {
+  const [row] = await tx
+    .select({
+      amountPaid: bookings.amountPaid,
+      addonsAmountPaid: bookings.addonsAmountPaid,
+      paymentModeId: bookings.paymentModeId,
+      addonsPaymentModeId: bookings.addonsPaymentModeId,
+    })
+    .from(bookings)
+    .where(eq(bookings.id, id))
+    .for('update')
+    .limit(1);
+  return row;
+}
+
+const samePeso = (a: string | number, b: string | number) =>
+  Math.abs(parseFloat(String(a)) - parseFloat(String(b))) < 0.005;
+
+const PAYMENT_CHANGED =
+  'This booking’s payment changed while you were saving. Reload the page and check it before saving again.';
 
 /**
  * The form's split payment (`paymentSplits`), checked against the amount being
@@ -1038,7 +1083,25 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
     ? appendNoteLine(booking.notes, `Add-ons: ${raw.data.addonsNote}`)
     : booking.notes;
 
-  await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    const now = await lockPaid(tx, id);
+    if (!now) return 'changed' as const;
+    if (
+      !samePeso(now.amountPaid, booking.amountPaid) ||
+      !samePeso(now.addonsAmountPaid, booking.addonsAmountPaid) ||
+      now.addonsPaymentModeId !== booking.addonsPaymentModeId
+    ) {
+      // This same save already went through (double submit): record nothing more.
+      if (
+        samePeso(now.addonsAmountPaid, newAddonsPaid) &&
+        samePeso(now.amountPaid, newAmountPaid) &&
+        now.addonsPaymentModeId === newModeId
+      ) {
+        return 'already' as const;
+      }
+      return 'changed' as const;
+    }
+
     if (linesChanged) {
       await tx.delete(bookingAddons).where(eq(bookingAddons.bookingId, id));
       if (priced.length > 0) {
@@ -1070,7 +1133,10 @@ export async function saveBookingAddons(id: string, formData: FormData): Promise
       paidAt: paid.paidAt,
       splits: split.splits,
     });
+    return 'saved' as const;
   });
+  if (outcome === 'changed') return { ok: false, error: PAYMENT_CHANGED };
+  if (outcome === 'already') return { ok: true, data: undefined };
 
   await logActivity({
     actorId,

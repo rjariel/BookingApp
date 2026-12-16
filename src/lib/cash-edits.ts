@@ -71,6 +71,21 @@ export function diffCashEdit(
 }
 
 /**
+ * Only the fields of `kind` that `after` changes, with their new values: what
+ * an edit writes. Fields it leaves alone (and keys that aren't fields of `kind`)
+ * are left out, so they're never rewritten.
+ */
+export function changedValues(
+  kind: CashEditKind,
+  before: CashEditValues,
+  after: CashEditValues,
+): CashEditValues {
+  const out: CashEditValues = {};
+  for (const { field, to } of diffCashEdit(kind, before, after)) out[field] = to;
+  return out;
+}
+
+/**
  * True when the entry no longer matches what it was when the change was asked
  * for (`asked`), so approving would overwrite a change nobody reviewed.
  */

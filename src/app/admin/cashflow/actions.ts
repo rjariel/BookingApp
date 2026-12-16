@@ -17,6 +17,7 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { loadDailyBookingPayments } from '@/lib/booking-payments';
+import { lockKey, REPEAT_ERROR, repeatSince, sameValue } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
 import { validDateParam } from '@/lib/timezone';
 
@@ -41,44 +42,53 @@ export async function submitCashReport(formData: FormData): Promise<ActionResult
 
   const { date, amountReported, notes } = raw.data;
 
-  // An admin confirmed this day's count on the Audit page: only an admin can change it now.
-  const [locked] = await db
-    .select({ id: cashReports.id })
-    .from(cashReports)
-    .where(and(eq(cashReports.date, date), isNotNull(cashReports.editedBy)))
-    .limit(1);
-  if (locked) {
-    return {
-      ok: false,
-      error: "An admin has confirmed this day's EOD. Ask an admin to change it.",
-    };
-  }
+  // Checks and insert take turns per day (shared with Audit → Edit EOD), so a
+  // double submit can't file two reports for the same day.
+  const result = await db.transaction(async (tx) => {
+    await lockKey(tx, `eod:${date}`);
+    // An admin confirmed this day's count on the Audit page: only an admin can change it now.
+    const [locked] = await tx
+      .select({ id: cashReports.id })
+      .from(cashReports)
+      .where(and(eq(cashReports.date, date), isNotNull(cashReports.editedBy)))
+      .limit(1);
+    if (locked) {
+      return {
+        ok: false as const,
+        error: "An admin has confirmed this day's EOD. Ask an admin to change it.",
+      };
+    }
 
-  // First save only. A saved report changes through `submitCashEdit` (edit-actions.ts):
-  // staff ask and an admin approves, so the first count is never silently overwritten.
-  const [existing] = await db
-    .select({ id: cashReports.id })
-    .from(cashReports)
-    .where(and(eq(cashReports.staffId, actorId), eq(cashReports.date, date)))
-    .limit(1);
-  if (existing) {
-    return {
-      ok: false,
-      error: 'You already submitted this day\'s EOD. Use "Request a change" to correct it.',
-    };
-  }
+    // First save only. A saved report changes through `submitCashEdit` (edit-actions.ts),
+    // so the first count is never silently overwritten.
+    const [existing] = await tx
+      .select({ id: cashReports.id })
+      .from(cashReports)
+      .where(and(eq(cashReports.staffId, actorId), eq(cashReports.date, date)))
+      .limit(1);
+    if (existing) {
+      return {
+        ok: false as const,
+        error:
+          "You already submitted this day's EOD. Use Edit on it in Transactions to correct it.",
+      };
+    }
 
-  const [row] = await db
-    .insert(cashReports)
-    .values({
-      date,
-      staffId: actorId,
-      amountReported: String(amountReported),
-      notes: notes ?? null,
-    })
-    .returning({ id: cashReports.id });
-  if (!row) return { ok: false, error: 'Failed to save report.' };
-  const reportId = row.id;
+    const [row] = await tx
+      .insert(cashReports)
+      .values({
+        date,
+        staffId: actorId,
+        amountReported: String(amountReported),
+        notes: notes ?? null,
+      })
+      .returning({ id: cashReports.id });
+    return row
+      ? { ok: true as const, id: row.id }
+      : { ok: false as const, error: 'Failed to save report.' };
+  });
+  if (!result.ok) return result;
+  const reportId = result.id;
 
   await logActivity({
     actorId,
@@ -114,17 +124,37 @@ export async function createWithdrawal(formData: FormData): Promise<ActionResult
 
   const { date, amount, reason, notes } = raw.data;
 
-  const [row] = await db
-    .insert(cashWithdrawals)
-    .values({
-      date,
-      amount: String(amount),
-      withdrawnBy: actorId,
-      reason,
-      notes: notes ?? null,
-    })
-    .returning({ id: cashWithdrawals.id });
+  const row = await db.transaction(async (tx) => {
+    await lockKey(tx, `cash_withdrawal:${actorId}`);
+    const [repeat] = await tx
+      .select({ id: cashWithdrawals.id })
+      .from(cashWithdrawals)
+      .where(
+        and(
+          eq(cashWithdrawals.withdrawnBy, actorId),
+          eq(cashWithdrawals.date, date),
+          eq(cashWithdrawals.amount, String(amount)),
+          eq(cashWithdrawals.reason, reason),
+          sameValue(cashWithdrawals.notes, notes ?? null),
+          gte(cashWithdrawals.createdAt, repeatSince()),
+        ),
+      )
+      .limit(1);
+    if (repeat) return 'repeat' as const;
+    const [inserted] = await tx
+      .insert(cashWithdrawals)
+      .values({
+        date,
+        amount: String(amount),
+        withdrawnBy: actorId,
+        reason,
+        notes: notes ?? null,
+      })
+      .returning({ id: cashWithdrawals.id });
+    return inserted ?? null;
+  });
 
+  if (row === 'repeat') return { ok: false, error: REPEAT_ERROR };
   if (!row) return { ok: false, error: 'Failed to record withdrawal.' };
 
   await logActivity({
@@ -228,17 +258,37 @@ export async function createIncomeEntry(formData: FormData): Promise<ActionResul
 
   const { date, amount, source, notes } = raw.data;
 
-  const [row] = await db
-    .insert(cashIncome)
-    .values({
-      date,
-      amount: String(amount),
-      source,
-      recordedBy: actorId,
-      notes: notes ?? null,
-    })
-    .returning({ id: cashIncome.id });
+  const row = await db.transaction(async (tx) => {
+    await lockKey(tx, `cash_income:${actorId}`);
+    const [repeat] = await tx
+      .select({ id: cashIncome.id })
+      .from(cashIncome)
+      .where(
+        and(
+          eq(cashIncome.recordedBy, actorId),
+          eq(cashIncome.date, date),
+          eq(cashIncome.amount, String(amount)),
+          eq(cashIncome.source, source),
+          sameValue(cashIncome.notes, notes ?? null),
+          gte(cashIncome.createdAt, repeatSince()),
+        ),
+      )
+      .limit(1);
+    if (repeat) return 'repeat' as const;
+    const [inserted] = await tx
+      .insert(cashIncome)
+      .values({
+        date,
+        amount: String(amount),
+        source,
+        recordedBy: actorId,
+        notes: notes ?? null,
+      })
+      .returning({ id: cashIncome.id });
+    return inserted ?? null;
+  });
 
+  if (row === 'repeat') return { ok: false, error: REPEAT_ERROR };
   if (!row) return { ok: false, error: 'Failed to record income.' };
 
   await logActivity({
@@ -283,19 +333,41 @@ export async function createCashAdvanceEntry(
 
   const { date, staffId, type, amount, reason, notes } = raw.data;
 
-  const [row] = await db
-    .insert(cashAdvances)
-    .values({
-      date,
-      staffId,
-      type,
-      amount: String(amount),
-      reason: reason ?? null,
-      recordedBy: actorId,
-      notes: notes ?? null,
-    })
-    .returning({ id: cashAdvances.id });
+  const row = await db.transaction(async (tx) => {
+    await lockKey(tx, `cash_advance:${actorId}`);
+    const [repeat] = await tx
+      .select({ id: cashAdvances.id })
+      .from(cashAdvances)
+      .where(
+        and(
+          eq(cashAdvances.recordedBy, actorId),
+          eq(cashAdvances.staffId, staffId),
+          eq(cashAdvances.type, type),
+          eq(cashAdvances.date, date),
+          eq(cashAdvances.amount, String(amount)),
+          sameValue(cashAdvances.reason, reason ?? null),
+          sameValue(cashAdvances.notes, notes ?? null),
+          gte(cashAdvances.createdAt, repeatSince()),
+        ),
+      )
+      .limit(1);
+    if (repeat) return 'repeat' as const;
+    const [inserted] = await tx
+      .insert(cashAdvances)
+      .values({
+        date,
+        staffId,
+        type,
+        amount: String(amount),
+        reason: reason ?? null,
+        recordedBy: actorId,
+        notes: notes ?? null,
+      })
+      .returning({ id: cashAdvances.id });
+    return inserted ?? null;
+  });
 
+  if (row === 'repeat') return { ok: false, error: REPEAT_ERROR };
   if (!row) return { ok: false, error: 'Failed to record entry.' };
 
   await logActivity({

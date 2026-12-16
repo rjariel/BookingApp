@@ -14,7 +14,13 @@ import StaffLogin from './_components/StaffLogin';
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /** Shown when the user has `module` (or any one of them, for a list). */
-type NavItem = { href: string; label: string; module: ModuleSlug | ModuleSlug[] };
+type NavItem = {
+  href: string;
+  label: string;
+  module: ModuleSlug | ModuleSlug[];
+  /** Shown to admins only, whatever modules the role grants. */
+  adminOnly?: boolean;
+};
 type NavGroup = { label?: string; items: NavItem[] };
 
 const NAV_GROUPS: NavGroup[] = [
@@ -38,7 +44,7 @@ const NAV_GROUPS: NavGroup[] = [
       // Cash Flow + Expenses, one page with tabs.
       { href: '/admin/finances', label: 'Finance', module: ['cashflow', 'expenses'] },
       { href: '/admin/reports', label: 'Reports', module: 'cashflow' },
-      { href: '/admin/audit', label: 'Audit', module: 'cashflow' },
+      { href: '/admin/audit', label: 'Audit', module: 'cashflow', adminOnly: true },
     ],
   },
 ];
@@ -74,7 +80,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => hasAny(modules, item.module)),
+    items: group.items.filter(
+      (item) => hasAny(modules, item.module) && (!item.adminOnly || isAdmin),
+    ),
   })).filter((group) => group.items.length > 0);
 
   const visibleSettings = SETTINGS_ITEMS.filter((item) => hasAny(modules, item.module));

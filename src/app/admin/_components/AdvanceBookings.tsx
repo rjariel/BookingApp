@@ -5,11 +5,15 @@ import { bookings, clients, packages } from '@/db/schema';
 import { isAdvanceBooking } from '@/lib/booking-timing';
 import { fmtPhDate, fmtPhTime, phDayBounds } from '@/lib/timezone';
 import AdvanceIcon from '../bookings/_components/AdvanceIcon';
+import ShowMoreList from './ShowMoreList';
 
 const fmtDate = fmtPhDate;
 const fmtTime = fmtPhTime;
 
-const UPCOMING_LIMIT = 5;
+/** Rows shown before "Show more". */
+const PREVIEW_COUNT = 5;
+/** Safety cap on how many upcoming bookings the dashboard loads. */
+const UPCOMING_LIMIT = 100;
 
 async function getAdvanceBookings() {
   // "Tomorrow" onward — same PH-calendar-date cutoff as `isAdvanceBooking`.
@@ -51,7 +55,7 @@ export default async function AdvanceBookings() {
           <p className="text-sm text-zinc-400">No bookings scheduled beyond today.</p>
         </div>
       ) : (
-        <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
+        <ShowMoreList previewCount={PREVIEW_COUNT}>
           {rows.map((row) => (
             <Link
               key={row.id}
@@ -84,7 +88,7 @@ export default async function AdvanceBookings() {
               </div>
             </Link>
           ))}
-        </div>
+        </ShowMoreList>
       )}
     </section>
   );

@@ -12,8 +12,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { type ModeSummary, summarizeModes } from '@/lib/payment-mode-summary';
 import {
   type DailyTrend,
+  getDailyPaymentModeTally,
   getMonthlyReport,
   getMonthlyTrend,
   getPackagesTally,
@@ -21,6 +23,7 @@ import {
   type ReportSummary,
 } from '@/lib/services/reports';
 import { DailyReports } from './DailyReports';
+import { PaymentMethodBreakdown } from './PaymentMethodBreakdown';
 
 export function ReportsClient() {
   const today = new Date();
@@ -30,15 +33,18 @@ export function ReportsClient() {
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [packages, setPackages] = useState<PackageTally[]>([]);
   const [trend, setTrend] = useState<DailyTrend[]>([]);
+  const [methods, setMethods] = useState<ModeSummary | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
-      const [reportData, packagesData, trendData] = await Promise.all([
+      const [reportData, packagesData, trendData, modeTally] = await Promise.all([
         getMonthlyReport(year, month),
         getPackagesTally(year, month),
         getMonthlyTrend(year, month),
+        getDailyPaymentModeTally(year, month),
       ]);
+      setMethods(summarizeModes(modeTally.days));
       setReport(reportData);
       setPackages(packagesData);
       setTrend(trendData);
@@ -112,6 +118,9 @@ export function ReportsClient() {
               secondary
             />
           </div>
+
+          {/* Month totals per payment method (Cash, GCash, BDO, …) */}
+          {methods && <PaymentMethodBreakdown summary={methods} />}
 
           {/* Daily income + mode of payment tally (table / calendar / graph) */}
           <DailyReports year={year} month={month} />

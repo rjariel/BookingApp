@@ -1,12 +1,13 @@
 'use server';
 
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gte, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { auth } from '@/auth';
 import { db } from '@/db';
 import { expenses, expenseTypes, inventoryItems, stockLedger } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
+import { lockKey, REPEAT_ERROR, repeatSince, sameValue } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -60,6 +61,26 @@ export async function createExpense(formData: FormData): Promise<ActionResult<{ 
   }
 
   const expenseId = await db.transaction(async (tx) => {
+    // A repeat submit of the same expense (double click, retry, second tab) is
+    // refused, so it's never counted twice (nor its stock added twice).
+    await lockKey(tx, `expense:${actorId}`);
+    const [repeat] = await tx
+      .select({ id: expenses.id })
+      .from(expenses)
+      .where(
+        and(
+          eq(expenses.recordedBy, actorId),
+          eq(expenses.expenseTypeId, d.expenseTypeId),
+          eq(expenses.spentOn, d.spentOn),
+          eq(expenses.amount, String(d.amount)),
+          sameValue(expenses.paymentModeId, d.paymentModeId || null),
+          sameValue(expenses.description, d.description ?? null),
+          gte(expenses.createdAt, repeatSince()),
+        ),
+      )
+      .limit(1);
+    if (repeat) return null;
+
     const [row] = await tx
       .insert(expenses)
       .values({
@@ -95,6 +116,7 @@ export async function createExpense(formData: FormData): Promise<ActionResult<{ 
 
     return row.id;
   });
+  if (!expenseId) return { ok: false, error: REPEAT_ERROR };
 
   await logActivity({
     actorId,

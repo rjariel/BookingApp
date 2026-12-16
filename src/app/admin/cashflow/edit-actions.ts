@@ -25,6 +25,7 @@ import {
   normalizeAmount,
   normalizeText,
 } from '@/lib/cash-edits';
+import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 import type { ActionResult } from './actions';
@@ -257,15 +258,25 @@ export async function submitCashEdit(
   }
 
   if (isAdmin) {
-    await db.transaction(async (tx) => {
-      await applyValues(tx, kind, id, entry.values, values);
+    // Edits and approvals of one entry take turns; re-read it under the lock so
+    // a double submit writes (and logs) only once.
+    const applied = await db.transaction(async (tx) => {
+      await lockKey(tx, `edit:${kind}:${id}`);
+      const current = await loadEntry(tx, kind, id);
+      if (!current) return null;
+      const written = await applyValues(tx, kind, id, current.values, values);
+      if (written.length === 0) return { current, changes: [] };
       // The admin's own waiting request is replaced by this edit. Someone else's
       // stays in Approvals; approving it is refused as stale, since the entry changed.
       await tx
         .update(cashEditRequests)
         .set({ status: 'superseded' })
         .where(and(pendingFor(kind, id), eq(cashEditRequests.requestedBy, actorId)));
+      return { current, changes: diffCashEdit(kind, current.values, values) };
     });
+    if (!applied) return { ok: false, error: 'That entry no longer exists.' };
+    // Already saved by the first of a double submit: nothing more to log.
+    if (applied.changes.length === 0) return { ok: true, data: { status: 'saved' } };
     await logActivity({
       actorId,
       action: 'admin_edit',
@@ -273,8 +284,8 @@ export async function submitCashEdit(
       entityId: id,
       summary: {
         date: entry.date,
-        changes,
-        oldValues: entry.values,
+        changes: applied.changes,
+        oldValues: applied.current.values,
         newValues: values,
         reason: changeReason,
       },
@@ -375,6 +386,8 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       .for('update')
       .limit(1);
     if (!request) return null;
+    // Takes turns with direct edits of the same entry (see submitCashEdit).
+    await lockKey(tx, `edit:${request.entityType}:${request.entityId}`);
     const review = { reviewedBy: actorId, reviewedAt: new Date(), reviewNote: note ?? null };
     const entry = await loadEntry(tx, request.entityType, request.entityId);
     if (decision === 'approve') {

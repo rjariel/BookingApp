@@ -6,6 +6,7 @@ import {
   type MethodPayment,
   methodChangeError,
   methodPayments,
+  paidByLabel,
 } from './payment-methods';
 
 const pay = (id: string, amount: number, modeId: string | null): MethodPayment => ({
@@ -57,5 +58,27 @@ describe('isMethodOnlyEdit', () => {
       false,
     );
     expect(isMethodOnlyEdit({ amount: 0, modeId: null }, { amount: 0, modeId: null })).toBe(false);
+  });
+});
+
+describe('paidByLabel', () => {
+  it('names one method, or each with its amount when split', () => {
+    expect(paidByLabel([])).toBeNull();
+    expect(paidByLabel([{ mode: 'GCash', amount: 949 }])).toBe('GCash');
+    expect(
+      paidByLabel([
+        { mode: 'GCash', amount: 150 },
+        { mode: null, amount: 100 },
+      ]),
+    ).toBe('GCash ₱150.00 · Cash ₱100.00');
+  });
+  it('drops a method whose payments cancel out', () => {
+    expect(
+      paidByLabel([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Cash', amount: -500 },
+        { mode: 'GCash', amount: 500 },
+      ]),
+    ).toBe('GCash');
   });
 });

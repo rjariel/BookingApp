@@ -1,7 +1,8 @@
-import { and, asc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 import Link from 'next/link';
 import { db } from '@/db';
-import { bookings, clients, packages } from '@/db/schema';
+import { bookingPayments, bookings, clients, packages, paymentModes } from '@/db/schema';
+import { paidByLabel } from '@/lib/payment-methods';
 import { overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhTime, phDateStr, phDayBounds } from '@/lib/timezone';
 import StatusBadge from '../bookings/_components/StatusBadge';
@@ -11,7 +12,7 @@ const fmtTime = fmtPhTime;
 async function getBookingsForDate(date: string) {
   const { start, end } = phDayBounds(new Date(`${date}T00:00:00+08:00`));
 
-  return db
+  const rows = await db
     .select({
       id: bookings.id,
       status: bookings.status,
@@ -28,6 +29,32 @@ async function getBookingsForDate(date: string) {
     .leftJoin(packages, eq(bookings.packageId, packages.id))
     .where(and(gte(bookings.startsAt, start), lt(bookings.startsAt, end)))
     .orderBy(asc(bookings.startsAt));
+  if (rows.length === 0) return [];
+
+  // Package and add-ons payments together, as the amounts in the list are.
+  const payments = await db
+    .select({
+      bookingId: bookingPayments.bookingId,
+      amount: bookingPayments.amount,
+      mode: paymentModes.name,
+    })
+    .from(bookingPayments)
+    .leftJoin(paymentModes, eq(bookingPayments.paymentModeId, paymentModes.id))
+    .where(
+      inArray(
+        bookingPayments.bookingId,
+        rows.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(bookingPayments.paidAt), asc(bookingPayments.createdAt));
+  return rows.map((r) => ({
+    ...r,
+    paidBy: paidByLabel(
+      payments
+        .filter((p) => p.bookingId === r.id)
+        .map((p) => ({ mode: p.mode, amount: parseFloat(p.amount) })),
+    ),
+  }));
 }
 
 export default async function TodaysBookings({ date }: { date?: string } = {}) {
@@ -105,6 +132,7 @@ export default async function TodaysBookings({ date }: { date?: string } = {}) {
                         <p className="text-xs text-emerald-600 dark:text-emerald-400">Paid</p>
                       );
                     })()}
+                  {row.paidBy && <p className="text-xs text-zinc-500">{row.paidBy}</p>}
                 </div>
                 <StatusBadge status={row.status} />
               </div>

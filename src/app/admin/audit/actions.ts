@@ -10,6 +10,7 @@ import { logActivity } from '@/lib/activity-log';
 import { isOpeningCashTracked, OPENING_CASH_START_MONTH } from '@/lib/audit';
 import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
+import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -159,6 +160,7 @@ export async function overrideDayEod(formData: FormData): Promise<ActionResult> 
       reason,
     },
   });
+  await recheckWaitingClosings(actorId);
 
   revalidatePath('/admin/audit');
   revalidatePath('/admin/cashflow');

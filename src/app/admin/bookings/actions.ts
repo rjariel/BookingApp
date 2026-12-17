@@ -43,6 +43,7 @@ import {
   paymentStatusFor,
   rebookingDeposit,
 } from '@/lib/pricing';
+import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import { phDateStr, phMonthBounds } from '@/lib/timezone';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -990,6 +991,7 @@ export async function updateBookingPayment(
       }),
     },
   });
+  if (editing && actorId) await recheckWaitingClosings(actorId);
 
   revalidatePath(`/admin/bookings/${id}`);
   revalidatePath('/admin');
@@ -1296,6 +1298,7 @@ export async function saveBookingAddons(
         reason: changeReason,
       },
     });
+    if (actorId) await recheckWaitingClosings(actorId);
   }
 
   revalidatePath(`/admin/bookings/${id}`);

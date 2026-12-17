@@ -558,7 +558,11 @@ export function calendarClosingStatus(args: {
 
 // ── Snapshot ─────────────────────────────────────────────────────────────
 
-/** What a submission freezes. Later edits never change it. */
+/**
+ * What a submission freezes. Later entries never change it; an admin's
+ * correction refreshes it only while the closing waits for review (see
+ * `recheckDecision`).
+ */
 export interface ClosingSnapshot {
   version: number;
   date: string;
@@ -598,6 +602,8 @@ export interface ClosingSnapshot {
   tolerance: number;
   pendingEdits: number;
   issues: ClosingIssue[];
+  /** ISO time the checks ran again after a correction; unset = as submitted. */
+  recheckedAt?: string;
 }
 
 export function buildSnapshot(
@@ -696,6 +702,31 @@ export function changesSinceSubmit(
     cmp('Cash variance', before.cashVariance, now.cashVariance);
   }
   return out;
+}
+
+/**
+ * A closing waits for review and an admin corrected something: what to do
+ * with it, given its snapshot and the checks as of now.
+ * - `keep`     nothing about it moved, or the day now has a critical issue.
+ * - `approve`  every check passes: approved, like a clean submit.
+ * - `update`   still needs a person: show the new figures. Also when the admin
+ *              who made the correction submitted it (nobody clears their own).
+ */
+export function recheckDecision(
+  before: ClosingSnapshot,
+  now: ClosingSnapshot,
+  ownClosing: boolean,
+): 'keep' | 'approve' | 'update' {
+  if (now.outcome === 'blocked') return 'keep';
+  const issues = (s: ClosingSnapshot) =>
+    s.issues
+      .filter((i) => i.level !== 'info')
+      .map((i) => `${i.code}|${i.detail}|${i.adminDetail ?? ''}`)
+      .join('\n');
+  if (changesSinceSubmit(before, now, true).length === 0 && issues(before) === issues(now)) {
+    return 'keep';
+  }
+  return now.outcome === 'clear' && !ownClosing ? 'approve' : 'update';
 }
 
 /** Labels for the closing statuses, shared by Finance and the Audit calendar. */

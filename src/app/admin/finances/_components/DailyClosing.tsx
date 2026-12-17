@@ -256,8 +256,8 @@ function ClosingBody({
       {c && c.changes.length > 0 && (
         <Card title="Changed since it was submitted">
           <p className={`mb-2 text-xs ${MUTED}`}>
-            Records for this day changed after submission (an approved edit or a late entry). The
-            closing below still shows what was submitted.
+            Records for this day changed after the figures below were saved (a later edit or a late
+            entry).
           </p>
           <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
             {c.changes.map((ch) => (
@@ -275,11 +275,20 @@ function ClosingBody({
         snap={shown}
         isAdmin={v.isAdmin}
         compact={compact}
-        heading={c && c.status !== 'rejected' ? 'As submitted' : 'Today’s figures'}
+        heading={
+          c && c.status !== 'rejected'
+            ? c.snapshot.recheckedAt
+              ? 'After correction'
+              : 'As submitted'
+            : 'Today’s figures'
+        }
       />
 
       {c && c.status !== 'rejected' && (
-        <IssueList issues={c.snapshot.issues} title="Checks at submission" />
+        <IssueList
+          issues={c.snapshot.issues}
+          title={c.snapshot.recheckedAt ? 'Checks after correction' : 'Checks at submission'}
+        />
       )}
 
       {c && c.status === 'needs_review' && v.isAdmin && (
@@ -297,6 +306,16 @@ function ClosingBody({
                 <span className={H}>{HISTORY_LABEL[h.action] ?? h.action}</span> ·{' '}
                 {h.actor ?? 'System'} · {when(h.at)}
                 {h.note && <> · “{h.note}”</>}
+                {h.changes.length > 0 && (
+                  <span className="block">
+                    {h.changes
+                      .map(
+                        (ch) =>
+                          `${ch.label} ${ch.from === null ? '—' : peso(ch.from)} → ${ch.to === null ? '—' : peso(ch.to)}`,
+                      )
+                      .join(' · ')}
+                  </span>
+                )}
               </li>
             ))}
           </ol>
@@ -311,6 +330,7 @@ function ClosingBody({
 const HISTORY_LABEL: Record<string, string> = {
   closing_submitted: 'Submitted',
   closing_resubmitted: 'Submitted again',
+  closing_rechecked: 'Checked again after a correction',
   closing_auto_approved: 'Approved automatically',
   closing_approved: 'Approved by admin',
   closing_rejected: 'Sent back to staff',

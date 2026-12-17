@@ -8,6 +8,7 @@ import {
   exceedsTolerance,
   forStaff,
   isIntegrityBlocked,
+  recheckDecision,
   submissionStatus,
 } from './daily-closing';
 
@@ -346,6 +347,32 @@ describe('snapshot stays as submitted', () => {
       'Expected cash',
       'Cash variance',
     ]);
+  });
+});
+
+describe('recheckDecision (after an admin correction)', () => {
+  const snap = (d: ClosingInputs) => buildSnapshot(d, evaluateClosing(d, 0));
+  // ₱949 recorded as cash but paid by GCash: the count is ₱949 under expected.
+  const wrongMethod = snap(
+    day({ received: 1449, cash: 1449, expectedCash: 2449, cashInRecorded: 500 }),
+  );
+  const corrected = snap(day({ received: 1449, cash: 500, nonCash: 949 }));
+
+  it('cash switched to GCash clears the variance, so the closing is approved', () => {
+    expect(wrongMethod.cashVariance).toBe(-949);
+    expect(corrected.cashVariance).toBe(0);
+    expect(recheckDecision(wrongMethod, corrected, false)).toBe('approve');
+  });
+  it('never approves a closing for the admin who submitted it', () => {
+    expect(recheckDecision(wrongMethod, corrected, true)).toBe('update');
+  });
+  it('still off after the correction: new figures, still waiting', () => {
+    const partly = snap(day({ received: 1449, cash: 600, nonCash: 849, expectedCash: 1600 }));
+    expect(recheckDecision(wrongMethod, partly, false)).toBe('update');
+  });
+  it('keeps it when nothing about the day moved, or it is now blocked', () => {
+    expect(recheckDecision(wrongMethod, wrongMethod, false)).toBe('keep');
+    expect(recheckDecision(wrongMethod, snap(day({ eodReportCount: 2 })), false)).toBe('keep');
   });
 });
 

@@ -46,11 +46,15 @@ async function viewer() {
 
 const dateSchema = z.string().refine((v) => validDateParam(v) !== null, 'Invalid date.');
 
+export type ClosingChange = { label: string; from: number | null; to: number | null };
+
 export interface ClosingHistoryItem {
   action: string;
   actor: string | null;
   at: string;
   note: string | null;
+  /** Figures a recheck moved (admins only: includes expected cash and the variance). */
+  changes: ClosingChange[];
 }
 
 export interface ClosingView {
@@ -78,7 +82,7 @@ export interface ClosingView {
     /** As submitted (frozen). */
     snapshot: ClosingSnapshot;
     /** Figures that moved since it was submitted. */
-    changes: { label: string; from: number | null; to: number | null }[];
+    changes: ClosingChange[];
     /** The viewer submitted it (so they can't review it). */
     own: boolean;
   };
@@ -150,7 +154,9 @@ export async function getDailyClosing(date: string): Promise<ActionResult<Closin
       history: history.map((h) => {
         const summary = (h.summary ?? {}) as Record<string, unknown>;
         const note = typeof summary.note === 'string' ? summary.note : null;
-        return { action: h.action, actor: h.actor, at: h.at.toISOString(), note };
+        const changes =
+          isAdmin && Array.isArray(summary.changes) ? (summary.changes as ClosingChange[]) : [];
+        return { action: h.action, actor: h.actor, at: h.at.toISOString(), note, changes };
       }),
     },
   };

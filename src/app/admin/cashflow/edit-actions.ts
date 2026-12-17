@@ -29,6 +29,7 @@ import {
 } from '@/lib/cash-edits';
 import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
+import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 import type { ActionResult } from './actions';
 
@@ -298,6 +299,7 @@ export async function submitCashEdit(
         reason: changeReason,
       },
     });
+    await recheckWaitingClosings(actorId);
     revalidate();
     return { ok: true, data: { status: 'saved' } };
   }
@@ -459,6 +461,8 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       note: note ?? null,
     },
   });
+  // A rejection counts too: the closing no longer has a request waiting.
+  await recheckWaitingClosings(actorId);
   revalidate(request.entityType === 'booking_payment' ? request.entityId : undefined);
   return { ok: true, data: undefined };
 }

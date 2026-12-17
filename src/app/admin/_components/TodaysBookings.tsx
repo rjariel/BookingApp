@@ -88,7 +88,7 @@ export default async function TodaysBookings({ date }: { date?: string } = {}) {
                   {row.client?.name ?? '—'}
                 </p>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  {row.package?.name} ·{' '}
+                  {row.package?.name} · {row.paidBy && <>{row.paidBy} · </>}
                   <span className="whitespace-nowrap">
                     {fmtTime.format(row.startsAt)} – {fmtTime.format(row.endsAt)}
                   </span>
@@ -132,7 +132,6 @@ export default async function TodaysBookings({ date }: { date?: string } = {}) {
                         <p className="text-xs text-emerald-600 dark:text-emerald-400">Paid</p>
                       );
                     })()}
-                  {row.paidBy && <p className="text-xs text-zinc-500">{row.paidBy}</p>}
                 </div>
                 <StatusBadge status={row.status} />
               </div>

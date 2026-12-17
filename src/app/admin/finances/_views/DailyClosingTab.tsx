@@ -21,10 +21,12 @@ export default function DailyClosingTab({
   date,
   today,
   isAdmin,
+  canAudit,
 }: {
   date: string;
   today: string;
   isAdmin: boolean;
+  canAudit: boolean;
 }) {
   const router = useRouter();
   const [toReview, setToReview] = useState<{ date: string; submittedBy: string | null }[]>([]);
@@ -78,7 +80,7 @@ export default function DailyClosingTab({
               Today
             </button>
           )}
-          {isAdmin && (
+          {canAudit && (
             <Link href="/admin/audit" className="ml-auto text-sm text-zinc-500 underline">
               Audit calendar
             </Link>

@@ -39,6 +39,7 @@ export const moduleSlug = pgEnum('module_slug', [
   'activity_log',
   'employees',
   'duty',
+  'audit',
 ]);
 export const salaryType = pgEnum('salary_type', ['monthly', 'daily', 'hourly']);
 export const bookingStatus = pgEnum('booking_status', [
@@ -761,6 +762,7 @@ export const ALL_MODULES = [
   'activity_log',
   'employees',
   'duty',
+  'audit',
 ] as const;
 
 export const MODULE_LABELS: Record<(typeof ALL_MODULES)[number], string> = {
@@ -777,6 +779,7 @@ export const MODULE_LABELS: Record<(typeof ALL_MODULES)[number], string> = {
   activity_log: '📋 Activity Log',
   employees: '👥 Employees',
   duty: '🗓️ Duty',
+  audit: '🧾 Audit',
 };
 
 export type CashReport = typeof cashReports.$inferSelect;

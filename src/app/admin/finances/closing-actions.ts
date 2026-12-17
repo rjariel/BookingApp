@@ -388,9 +388,9 @@ export async function getClosingCalendar(
   year: number,
   month: number,
 ): Promise<Record<string, CalendarClosingDay>> {
-  // Feeds the Audit calendar, which is admin-only.
-  const { isAdmin } = await viewer();
-  if (!isAdmin) return {};
+  // Feeds the Audit calendar. Status only, no amounts, so staff with the Audit
+  // module may see it too.
+  await requireModule('audit');
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return {};
   const first = `${year}-${String(month).padStart(2, '0')}-01`;
   const last = addDays(

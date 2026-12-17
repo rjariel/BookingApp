@@ -232,6 +232,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
           })()}
           today={today}
           isAdmin={isAdmin}
+          canAudit={modules.has('audit')}
         />
       )}
 

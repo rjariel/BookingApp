@@ -113,7 +113,9 @@ export default function DateField({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      e.stopPropagation(); // don't also close a surrounding <dialog>
+      // Close the calendar only: preventDefault keeps a surrounding <dialog> open.
+      e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
     };

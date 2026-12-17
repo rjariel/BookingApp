@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
 import type { ReactNode } from 'react';
 import DateField from '@/components/DateField';
 import { db } from '@/db';
@@ -16,7 +16,7 @@ import {
 import { loadDailyPayments } from '@/lib/booking-payments';
 import { type CashEditKind, type CashEditValues, normalizeAmount } from '@/lib/cash-edits';
 import { phDateStr } from '@/lib/timezone';
-import CashAdvanceForm from '../../cashflow/_components/CashAdvanceForm';
+import CashAdvanceForm, { type StaffOption } from '../../cashflow/_components/CashAdvanceForm';
 import EditEntryDialog from '../../cashflow/_components/EditEntryDialog';
 import OpeningBalanceForm from '../../cashflow/_components/OpeningBalanceForm';
 import { addDays } from '../_lib/range';
@@ -74,21 +74,34 @@ export default async function FinanceOverview({
   staffName,
   from,
   to,
+  activeStaff,
 }: {
   isAdmin: boolean;
   userId: string;
   staffName: string;
   from: string;
   to: string;
+  /** Who a cash advance can be recorded for (admins only; empty for staff). */
+  activeStaff: StaffOption[];
 }) {
   // Today's date string (YYYY-MM-DD) in PH time — matches `spentOn`/`date` columns
   const today = phDateStr();
-  if (isAdmin) return <AdminView today={today} from={from} to={to} />;
+  if (isAdmin) return <AdminView today={today} from={from} to={to} activeStaff={activeStaff} />;
   return <StaffView today={today} staffId={userId} staffName={staffName} />;
 }
 
 // ── Admin View ─────────────────────────────────────────────────────────
-async function AdminView({ today, from, to }: { today: string; from: string; to: string }) {
+async function AdminView({
+  today,
+  from,
+  to,
+  activeStaff,
+}: {
+  today: string;
+  from: string;
+  to: string;
+  activeStaff: StaffOption[];
+}) {
   // Every query on this page is independent of the others (only the three
   // all-time totals wait for the opening-balance date), so they all run in one
   // parallel batch. Run one after another, each is a full DB round trip.
@@ -104,7 +117,6 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
     dailyExpenseRows,
     reports,
     dailyRevenue,
-    activeStaff,
     advanceRows,
     rangeTotals,
   ] = await Promise.all([
@@ -194,11 +206,6 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
       .from(cashIncome)
       .groupBy(cashIncome.date),
     // 7. Staff cash advances — all-time, for accurate outstanding balances
-    db
-      .select({ id: users.id, name: users.name, email: users.email })
-      .from(users)
-      .where(and(eq(users.active, true), ne(users.role, 'client')))
-      .orderBy(users.name),
     db
       .select({
         id: cashAdvances.id,

@@ -3,6 +3,7 @@
 import { type FormEvent, useId, useRef, useState, useTransition } from 'react';
 import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
+import { canLeave, DrawerHeader, SIDE_DRAWER } from '@/components/side-drawer';
 import {
   CASH_EDIT_FIELD_LABELS,
   CASH_EDIT_KIND_LABELS,
@@ -53,6 +54,7 @@ function typedValues(kind: CashEditKind, fd: FormData, saved: CashEditValues): C
  * Change a saved Finance entry. Step 1 edits the fields; Save changes opens a
  * review step with only the changed fields and a required reason. `direct`
  * (admins) saves it at once; otherwise it's a request an admin approves.
+ * Slides in from the right, like Finance's Add Transaction.
  */
 export default function EditEntryDialog({
   kind,
@@ -89,6 +91,8 @@ export default function EditEntryDialog({
   const [sent, setSent] = useState<'saved' | 'requested' | null>(null);
   const [busy, startTransition] = useTransition();
   const uid = useId();
+  // Set when the user types in the form; cleared on open.
+  const dirty = useRef(false);
 
   // Start from your waiting change, so you can tweak it rather than retype it.
   const start = pending ?? values;
@@ -97,7 +101,13 @@ export default function EditEntryDialog({
     setError(null);
     setStep('edit');
     formRef.current?.reset();
+    dirty.current = false;
     dialogRef.current?.showModal();
+  };
+
+  const mayClose = () => !busy && canLeave(dirty.current, dialogRef.current);
+  const close = () => {
+    if (mayClose()) dialogRef.current?.close();
   };
 
   // onSubmit, not `action`: React resets an action form after every submit,
@@ -146,237 +156,261 @@ export default function EditEntryDialog({
         </span>
       )}
 
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: backdrop click is a mouse shortcut; Esc and the Close button cover the keyboard */}
       <dialog
         ref={dialogRef}
         aria-labelledby={`${uid}-title`}
-        className="m-auto w-[min(30rem,calc(100vw-2rem))] whitespace-normal rounded-lg border border-zinc-200 bg-white p-0 text-left text-zinc-900 shadow-xl backdrop:bg-black/50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) close();
+        }}
+        onCancel={(e) => {
+          if (!mayClose()) e.preventDefault();
+        }}
+        className={`${SIDE_DRAWER} whitespace-normal bg-white text-zinc-900 backdrop:bg-black/50 sm:border-zinc-200 dark:bg-zinc-950 dark:text-zinc-100 dark:sm:border-zinc-800`}
       >
-        <form ref={formRef} onSubmit={submit} className="space-y-4 p-5">
+        <form
+          ref={formRef}
+          onSubmit={submit}
+          onInput={() => {
+            dirty.current = true;
+          }}
+          className="flex h-dvh flex-col"
+        >
           <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="id" value={id} />
-
-          <div>
-            <h2 id={`${uid}-title`} className="text-sm font-semibold">
-              {editing
+          <DrawerHeader
+            titleId={`${uid}-title`}
+            title={
+              editing
                 ? `Edit ${CASH_EDIT_KIND_LABELS[kind].toLowerCase()}${values.date ? `, ${values.date}` : ''}`
                 : direct
                   ? 'Confirm change'
-                  : 'Request Transaction Change'}
-            </h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              {editing
-                ? `Saved: ${money(values.amount)}.${direct ? '' : ' Changes to saved records need admin approval.'}`
-                : direct
-                  ? 'This saves right away and is logged with your reason.'
-                  : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
-            </p>
-            {editing && pending && (
-              <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-                You already asked to change it. Sending again replaces that request.
-              </p>
-            )}
-          </div>
+                  : 'Request Transaction Change'
+            }
+            onClose={close}
+          />
 
-          {/* Step 1 fields stay mounted (hidden) on step 2 so they're submitted. */}
-          <div className={editing ? 'space-y-4' : 'hidden'}>
-            {kind !== 'cash_report' && (
+          <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
+            <div>
+              <p className="text-xs text-zinc-500">
+                {editing
+                  ? `Saved: ${money(values.amount)}.${direct ? '' : ' Changes to saved records need admin approval.'}`
+                  : direct
+                    ? 'This saves right away and is logged with your reason.'
+                    : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
+              </p>
+              {editing && pending && (
+                <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  You already asked to change it. Sending again replaces that request.
+                </p>
+              )}
+            </div>
+
+            {/* Step 1 fields stay mounted (hidden) on step 2 so they're submitted. */}
+            <div className={editing ? 'space-y-4' : 'hidden'}>
+              {kind !== 'cash_report' && (
+                <div>
+                  <label htmlFor={`${uid}-date`} className={LABEL}>
+                    Date
+                  </label>
+                  <DateField
+                    id={`${uid}-date`}
+                    name="date"
+                    max={maxDate}
+                    defaultValue={start.date ?? ''}
+                    required
+                    className={INPUT}
+                  />
+                </div>
+              )}
+
               <div>
-                <label htmlFor={`${uid}-date`} className={LABEL}>
-                  Date
+                <label htmlFor={`${uid}-amount`} className={LABEL}>
+                  {kind === 'cash_report' ? 'Cash on hand (₱)' : 'Amount (₱)'}
                 </label>
-                <DateField
-                  id={`${uid}-date`}
-                  name="date"
-                  max={maxDate}
-                  defaultValue={start.date ?? ''}
+                <input
+                  id={`${uid}-amount`}
+                  name="amount"
+                  type="number"
+                  step="0.01"
+                  min={kind === 'cash_report' ? '0' : '0.01'}
+                  defaultValue={start.amount ?? ''}
                   required
                   className={INPUT}
                 />
               </div>
-            )}
 
-            <div>
-              <label htmlFor={`${uid}-amount`} className={LABEL}>
-                {kind === 'cash_report' ? 'Cash on hand (₱)' : 'Amount (₱)'}
-              </label>
-              <input
-                id={`${uid}-amount`}
-                name="amount"
-                type="number"
-                step="0.01"
-                min={kind === 'cash_report' ? '0' : '0.01'}
-                defaultValue={start.amount ?? ''}
-                required
-                className={INPUT}
-              />
-            </div>
-
-            {kind === 'expense' && (
-              <>
-                <div>
-                  <label htmlFor={`${uid}-type`} className={LABEL}>
-                    Category
-                  </label>
-                  {categoryLocked ? (
-                    <>
-                      <input type="hidden" name="expenseTypeId" value={start.expenseTypeId ?? ''} />
-                      <p className="text-sm">
-                        {showEditValue('expenseTypeId', start.expenseTypeId ?? null, options)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-zinc-500">
-                        Inventory purchase: the category, item and quantity can't change because
-                        stock was already added.
-                      </p>
-                    </>
-                  ) : (
-                    <select
-                      id={`${uid}-type`}
-                      name="expenseTypeId"
-                      defaultValue={start.expenseTypeId ?? ''}
-                      required
+              {kind === 'expense' && (
+                <>
+                  <div>
+                    <label htmlFor={`${uid}-type`} className={LABEL}>
+                      Category
+                    </label>
+                    {categoryLocked ? (
+                      <>
+                        <input
+                          type="hidden"
+                          name="expenseTypeId"
+                          value={start.expenseTypeId ?? ''}
+                        />
+                        <p className="text-sm">
+                          {showEditValue('expenseTypeId', start.expenseTypeId ?? null, options)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-zinc-500">
+                          Inventory purchase: the category, item and quantity can't change because
+                          stock was already added.
+                        </p>
+                      </>
+                    ) : (
+                      <select
+                        id={`${uid}-type`}
+                        name="expenseTypeId"
+                        defaultValue={start.expenseTypeId ?? ''}
+                        required
+                        className={INPUT}
+                      >
+                        {(options?.expenseTypes ?? []).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <fieldset>
+                    <legend className={LABEL}>Payment method</legend>
+                    <PaymentModeChips
+                      name="paymentModeId"
+                      modes={options?.paymentModes ?? []}
+                      defaultValue={start.paymentModeId ?? null}
+                      noneLabel="Not specified"
+                      size="sm"
+                    />
+                  </fieldset>
+                  <div>
+                    <label htmlFor={`${uid}-description`} className={LABEL}>
+                      Description <span className="text-zinc-400">(optional)</span>
+                    </label>
+                    <textarea
+                      id={`${uid}-description`}
+                      name="description"
+                      rows={2}
+                      maxLength={2000}
+                      defaultValue={start.description ?? ''}
                       className={INPUT}
-                    >
-                      {(options?.expenseTypes ?? []).map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-                <fieldset>
-                  <legend className={LABEL}>Payment method</legend>
-                  <PaymentModeChips
-                    name="paymentModeId"
-                    modes={options?.paymentModes ?? []}
-                    defaultValue={start.paymentModeId ?? null}
-                    noneLabel="Not specified"
-                    size="sm"
-                  />
-                </fieldset>
+                    />
+                  </div>
+                </>
+              )}
+
+              {kind === 'cash_income' && (
                 <div>
-                  <label htmlFor={`${uid}-description`} className={LABEL}>
-                    Description <span className="text-zinc-400">(optional)</span>
+                  <label htmlFor={`${uid}-source`} className={LABEL}>
+                    Source
+                  </label>
+                  <input
+                    id={`${uid}-source`}
+                    name="source"
+                    type="text"
+                    maxLength={500}
+                    defaultValue={start.source ?? ''}
+                    required
+                    className={INPUT}
+                  />
+                </div>
+              )}
+
+              {kind === 'cash_withdrawal' && (
+                <div>
+                  <label htmlFor={`${uid}-reason`} className={LABEL}>
+                    Withdrawal reason
+                  </label>
+                  <input
+                    id={`${uid}-reason`}
+                    name="reason"
+                    type="text"
+                    maxLength={500}
+                    defaultValue={start.reason ?? ''}
+                    required
+                    className={INPUT}
+                  />
+                </div>
+              )}
+
+              {kind !== 'expense' && (
+                <div>
+                  <label htmlFor={`${uid}-notes`} className={LABEL}>
+                    Notes <span className="text-zinc-400">(optional)</span>
                   </label>
                   <textarea
-                    id={`${uid}-description`}
-                    name="description"
+                    id={`${uid}-notes`}
+                    name="notes"
                     rows={2}
-                    maxLength={2000}
-                    defaultValue={start.description ?? ''}
+                    maxLength={1000}
+                    defaultValue={start.notes ?? ''}
+                    className={INPUT}
+                  />
+                </div>
+              )}
+            </div>
+
+            {!editing && (
+              <>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-200 text-left text-zinc-500 dark:border-zinc-800">
+                      <th className="pb-1.5 pr-3 font-medium">Field</th>
+                      <th className="pb-1.5 pr-3 font-medium">Original value</th>
+                      <th className="pb-1.5 font-medium">Proposed value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {changes.map((c) => (
+                      <tr key={c.field} className="align-top">
+                        <td className="py-1.5 pr-3 text-zinc-500">
+                          {CASH_EDIT_FIELD_LABELS[c.field] ?? c.field}
+                        </td>
+                        <td className="py-1.5 pr-3 text-zinc-600 line-through decoration-zinc-400 dark:text-zinc-400">
+                          {showEditValue(c.field, c.from, options)}
+                        </td>
+                        <td className="py-1.5 font-semibold">
+                          {showEditValue(c.field, c.to, options)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div>
+                  <label htmlFor={`${uid}-why`} className={LABEL}>
+                    Reason for Change
+                  </label>
+                  <textarea
+                    id={`${uid}-why`}
+                    name="changeReason"
+                    rows={2}
+                    minLength={3}
+                    maxLength={500}
+                    required
+                    placeholder="e.g. Receipt shows ₱450, not ₱540"
                     className={INPUT}
                   />
                 </div>
               </>
             )}
 
-            {kind === 'cash_income' && (
-              <div>
-                <label htmlFor={`${uid}-source`} className={LABEL}>
-                  Source
-                </label>
-                <input
-                  id={`${uid}-source`}
-                  name="source"
-                  type="text"
-                  maxLength={500}
-                  defaultValue={start.source ?? ''}
-                  required
-                  className={INPUT}
-                />
-              </div>
-            )}
-
-            {kind === 'cash_withdrawal' && (
-              <div>
-                <label htmlFor={`${uid}-reason`} className={LABEL}>
-                  Withdrawal reason
-                </label>
-                <input
-                  id={`${uid}-reason`}
-                  name="reason"
-                  type="text"
-                  maxLength={500}
-                  defaultValue={start.reason ?? ''}
-                  required
-                  className={INPUT}
-                />
-              </div>
-            )}
-
-            {kind !== 'expense' && (
-              <div>
-                <label htmlFor={`${uid}-notes`} className={LABEL}>
-                  Notes <span className="text-zinc-400">(optional)</span>
-                </label>
-                <textarea
-                  id={`${uid}-notes`}
-                  name="notes"
-                  rows={2}
-                  maxLength={1000}
-                  defaultValue={start.notes ?? ''}
-                  className={INPUT}
-                />
-              </div>
+            {error && (
+              <p role="alert" className="text-xs text-red-500">
+                {error}
+              </p>
             )}
           </div>
 
-          {!editing && (
-            <>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-zinc-200 text-left text-zinc-500 dark:border-zinc-800">
-                    <th className="pb-1.5 pr-3 font-medium">Field</th>
-                    <th className="pb-1.5 pr-3 font-medium">Original value</th>
-                    <th className="pb-1.5 font-medium">Proposed value</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {changes.map((c) => (
-                    <tr key={c.field} className="align-top">
-                      <td className="py-1.5 pr-3 text-zinc-500">
-                        {CASH_EDIT_FIELD_LABELS[c.field] ?? c.field}
-                      </td>
-                      <td className="py-1.5 pr-3 text-zinc-600 line-through decoration-zinc-400 dark:text-zinc-400">
-                        {showEditValue(c.field, c.from, options)}
-                      </td>
-                      <td className="py-1.5 font-semibold">
-                        {showEditValue(c.field, c.to, options)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div>
-                <label htmlFor={`${uid}-why`} className={LABEL}>
-                  Reason for Change
-                </label>
-                <textarea
-                  id={`${uid}-why`}
-                  name="changeReason"
-                  rows={2}
-                  minLength={3}
-                  maxLength={500}
-                  required
-                  placeholder="e.g. Receipt shows ₱450, not ₱540"
-                  className={INPUT}
-                />
-              </div>
-            </>
-          )}
-
-          {error && (
-            <p role="alert" className="text-xs text-red-500">
-              {error}
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2">
+          <footer className="flex justify-end gap-2 border-t border-zinc-200 px-5 py-4 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => {
                 setError(null);
-                if (editing) dialogRef.current?.close();
+                if (editing) close();
                 else setStep('edit');
               }}
               className="rounded-md px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
@@ -398,7 +432,7 @@ export default function EditEntryDialog({
                     ? 'Save'
                     : 'Submit for Approval'}
             </button>
-          </div>
+          </footer>
         </form>
       </dialog>
     </>

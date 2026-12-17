@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { DailyClosing } from '@/app/admin/finances/_components/DailyClosing';
+import { canLeave, SIDE_DRAWER } from '@/components/side-drawer';
 import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay } from '@/lib/services/reports';
 import { CashIncomeBlock, StaffEodBlock } from './DayCloseForms';
@@ -22,12 +23,6 @@ import {
   UI,
   varianceClasses,
 } from './shared';
-
-/** True when it's fine to leave: nothing typed, no form open any more, or the user agrees. */
-function canLeave(dirty: boolean, drawer: HTMLElement | null): boolean {
-  if (!dirty || !drawer?.querySelector('form')) return true;
-  return window.confirm('You have changes that aren’t saved. Discard them?');
-}
 
 /**
  * One day's audit in a drawer that slides in from the right (full screen on
@@ -111,7 +106,7 @@ export function DayDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
-      className={`audit-drawer my-0 mr-0 ml-auto h-dvh max-h-none w-full max-w-none overflow-hidden border-0 p-0 text-left shadow-2xl backdrop:bg-slate-900/30 sm:w-[460px] sm:border-l sm:border-slate-200 dark:sm:border-zinc-800 ${UI.page}`}
+      className={`${SIDE_DRAWER} backdrop:bg-slate-900/30 sm:border-slate-200 dark:sm:border-zinc-800 ${UI.page}`}
     >
       <div className="flex h-dvh flex-col">
         {/* Header */}

@@ -36,8 +36,8 @@ body {
   }
 }
 
-/* Audit day drawer: slides in from the right (full screen on phones). */
-@keyframes audit-drawer-in {
+/* Side drawers (src/components/side-drawer.ts): slide in from the right, full screen on phones. */
+@keyframes side-drawer-in {
   from {
     transform: translateX(100%);
   }
@@ -45,7 +45,7 @@ body {
     transform: translateX(0);
   }
 }
-@keyframes audit-backdrop-in {
+@keyframes side-backdrop-in {
   from {
     opacity: 0;
   }
@@ -53,9 +53,9 @@ body {
     opacity: 1;
   }
 }
-.audit-drawer[open] {
-  animation: audit-drawer-in 220ms ease-out;
+.side-drawer[open] {
+  animation: side-drawer-in 220ms ease-out;
 }
-.audit-drawer[open]::backdrop {
-  animation: audit-backdrop-in 220ms ease-out;
+.side-drawer[open]::backdrop {
+  animation: side-backdrop-in 220ms ease-out;
 }

@@ -1,8 +1,8 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { cashReports, expenseTypes, inventoryItems, paymentModes } from '@/db/schema';
+import { cashReports, expenseTypes, inventoryItems, paymentModes, users } from '@/db/schema';
 import { getSessionWithModules } from '@/lib/permissions';
 import { phDateStr, validDateParam } from '@/lib/timezone';
 import { listIncomeSources } from '../cashflow/actions';
@@ -67,50 +67,67 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
     ...(canCash ? (['eod'] as const) : []),
     ...(canExpenses ? (['expense'] as const) : []),
     ...(canCash ? (['cash_in', 'withdrawal'] as const) : []),
+    // Only admins record staff advances (createCashAdvanceEntry checks it too).
+    ...(canCash && isAdmin ? (['advance'] as const) : []),
   ];
   const showAdd = tab === 'overview' || tab === 'transactions';
   const needsLists = showAdd || tab === 'approvals';
 
-  const [pendingCount, closingsToReview, allTypes, modes, items, incomeSources, eodRows] =
-    await Promise.all([
-      countPending(userId, isAdmin),
-      canCash && isAdmin ? countClosingsToReview() : 0,
-      needsLists
-        ? db
-            .select({
-              id: expenseTypes.id,
-              name: expenseTypes.name,
-              active: expenseTypes.active,
-              isInventoryPurchase: expenseTypes.isInventoryPurchase,
-            })
-            .from(expenseTypes)
-            .orderBy(asc(expenseTypes.name))
-        : [],
-      needsLists
-        ? db
-            .select({ id: paymentModes.id, name: paymentModes.name, active: paymentModes.active })
-            .from(paymentModes)
-            .orderBy(asc(paymentModes.name))
-        : [],
-      showAdd && canExpenses
-        ? db
-            .select({ id: inventoryItems.id, name: inventoryItems.name })
-            .from(inventoryItems)
-            .where(eq(inventoryItems.active, true))
-            .orderBy(asc(inventoryItems.name))
-        : [],
-      showAdd && canCash ? listIncomeSources(today) : [],
-      showAdd && canCash
-        ? db
-            .select({
-              staffId: cashReports.staffId,
-              amount: cashReports.amountReported,
-              editedBy: cashReports.editedBy,
-            })
-            .from(cashReports)
-            .where(eq(cashReports.date, today))
-        : [],
-    ]);
+  const [
+    pendingCount,
+    closingsToReview,
+    allTypes,
+    modes,
+    items,
+    incomeSources,
+    eodRows,
+    activeStaff,
+  ] = await Promise.all([
+    countPending(userId, isAdmin),
+    canCash && isAdmin ? countClosingsToReview() : 0,
+    needsLists
+      ? db
+          .select({
+            id: expenseTypes.id,
+            name: expenseTypes.name,
+            active: expenseTypes.active,
+            isInventoryPurchase: expenseTypes.isInventoryPurchase,
+          })
+          .from(expenseTypes)
+          .orderBy(asc(expenseTypes.name))
+      : [],
+    needsLists
+      ? db
+          .select({ id: paymentModes.id, name: paymentModes.name, active: paymentModes.active })
+          .from(paymentModes)
+          .orderBy(asc(paymentModes.name))
+      : [],
+    showAdd && canExpenses
+      ? db
+          .select({ id: inventoryItems.id, name: inventoryItems.name })
+          .from(inventoryItems)
+          .where(eq(inventoryItems.active, true))
+          .orderBy(asc(inventoryItems.name))
+      : [],
+    showAdd && canCash ? listIncomeSources(today) : [],
+    showAdd && canCash
+      ? db
+          .select({
+            staffId: cashReports.staffId,
+            amount: cashReports.amountReported,
+            editedBy: cashReports.editedBy,
+          })
+          .from(cashReports)
+          .where(eq(cashReports.date, today))
+      : [],
+    showAdd && canCash && isAdmin
+      ? db
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .where(and(eq(users.active, true), ne(users.role, 'client')))
+          .orderBy(asc(users.name))
+      : [],
+  ]);
   const activeModes = modes.filter((m) => m.active);
   const eodToday = {
     amount: eodRows.find((r) => r.staffId === userId)?.amount ?? null,
@@ -145,6 +162,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
             expenseTypes={allTypes.filter((t) => t.active)}
             paymentModes={activeModes}
             inventoryItems={items}
+            staffOptions={activeStaff}
           />
         )}
       </div>
@@ -193,6 +211,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
           staffName={user.name ?? user.email ?? 'You'}
           from={from}
           to={to}
+          activeStaff={activeStaff}
         />
       )}
 

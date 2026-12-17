@@ -1,18 +1,22 @@
 'use client';
 
-import { useActionState, useEffect, useRef } from 'react';
+import { useActionState, useEffect, useId, useRef } from 'react';
 import DateField from '@/components/DateField';
 import { createCashAdvanceEntry } from '../actions';
 
 const initialState = { ok: false as boolean | undefined, error: undefined as string | undefined };
+
+export type StaffOption = { id: string; name: string | null; email: string };
 
 export default function CashAdvanceForm({
   defaultDate,
   staffOptions,
 }: {
   defaultDate: string;
-  staffOptions: { id: string; name: string | null; email: string }[];
+  staffOptions: StaffOption[];
 }) {
+  // Unique ids: Finance's Overview shows this form while Add Transaction can show it too.
+  const uid = useId();
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) => {
       const result = await createCashAdvanceEntry(formData);
@@ -31,13 +35,13 @@ export default function CashAdvanceForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label
-            htmlFor="advance-staff"
+            htmlFor={`${uid}-staff`}
             className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
           >
             Staff
           </label>
           <select
-            id="advance-staff"
+            id={`${uid}-staff`}
             name="staffId"
             required
             defaultValue=""
@@ -55,13 +59,13 @@ export default function CashAdvanceForm({
         </div>
         <div>
           <label
-            htmlFor="advance-type"
+            htmlFor={`${uid}-type`}
             className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
           >
             Type
           </label>
           <select
-            id="advance-type"
+            id={`${uid}-type`}
             name="type"
             required
             defaultValue="advance"
@@ -76,13 +80,13 @@ export default function CashAdvanceForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label
-            htmlFor="advance-date"
+            htmlFor={`${uid}-date`}
             className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
           >
             Date
           </label>
           <DateField
-            id="advance-date"
+            id={`${uid}-date`}
             name="date"
             defaultValue={defaultDate}
             required
@@ -91,13 +95,13 @@ export default function CashAdvanceForm({
         </div>
         <div>
           <label
-            htmlFor="advance-amount"
+            htmlFor={`${uid}-amount`}
             className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
           >
             Amount (₱)
           </label>
           <input
-            id="advance-amount"
+            id={`${uid}-amount`}
             name="amount"
             type="number"
             step="0.01"
@@ -111,13 +115,13 @@ export default function CashAdvanceForm({
 
       <div>
         <label
-          htmlFor="advance-reason"
+          htmlFor={`${uid}-reason`}
           className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
         >
           Reason <span className="text-zinc-400">(optional)</span>
         </label>
         <input
-          id="advance-reason"
+          id={`${uid}-reason`}
           name="reason"
           type="text"
           placeholder="e.g. Emergency, Claimed early"
@@ -127,13 +131,13 @@ export default function CashAdvanceForm({
 
       <div>
         <label
-          htmlFor="advance-notes"
+          htmlFor={`${uid}-notes`}
           className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
         >
           Notes <span className="text-zinc-400">(optional)</span>
         </label>
         <textarea
-          id="advance-notes"
+          id={`${uid}-notes`}
           name="notes"
           rows={2}
           className="w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400"

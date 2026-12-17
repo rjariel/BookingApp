@@ -18,8 +18,6 @@ type NavItem = {
   href: string;
   label: string;
   module: ModuleSlug | ModuleSlug[];
-  /** Shown to admins only, whatever modules the role grants. */
-  adminOnly?: boolean;
 };
 type NavGroup = { label?: string; items: NavItem[] };
 
@@ -44,7 +42,7 @@ const NAV_GROUPS: NavGroup[] = [
       // Cash Flow + Expenses, one page with tabs.
       { href: '/admin/finances', label: 'Finance', module: ['cashflow', 'expenses'] },
       { href: '/admin/reports', label: 'Reports', module: 'cashflow' },
-      { href: '/admin/audit', label: 'Audit', module: 'cashflow', adminOnly: true },
+      { href: '/admin/audit', label: 'Audit', module: 'audit' },
     ],
   },
 ];
@@ -80,9 +78,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item) => hasAny(modules, item.module) && (!item.adminOnly || isAdmin),
-    ),
+    items: group.items.filter((item) => hasAny(modules, item.module)),
   })).filter((group) => group.items.length > 0);
 
   const visibleSettings = SETTINGS_ITEMS.filter((item) => hasAny(modules, item.module));

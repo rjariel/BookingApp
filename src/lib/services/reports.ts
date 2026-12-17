@@ -26,6 +26,7 @@ import {
   type MonthCashFlows,
   type OpeningCheck,
   summarizeAuditDays,
+  withoutVariance,
 } from '@/lib/audit';
 import {
   type DayBookingPayment,
@@ -655,12 +656,10 @@ export async function getMonthlyAuditCalendar(
   year: number,
   month: number,
 ): Promise<MonthlyAuditCalendar> {
-  await requireModule('cashflow');
+  await requireModule('audit');
   // Expected drawer cash is admin-only: staff count the drawer blind, so the
   // figure isn't sent to their browser at all (only the resulting flag).
   const isAdmin = (await auth())?.user?.role === 'admin';
-  // The Audit page is admin-only; refuse a direct call from anyone else.
-  if (!isAdmin) throw new Error('Admin access required.');
 
   const { monthStart, lastOfMonth } = monthBounds(year, month);
   const gridStart = weekStartOf(monthStart);
@@ -677,6 +676,9 @@ export async function getMonthlyAuditCalendar(
     weeks.push(
       days.slice(i, i + 7).map((d) => ({
         ...d,
+        // Staff count the drawer blind: no expected cash, and no peso variance
+        // (it would give expected cash away), only whether the count matched.
+        ...(!isAdmin && { ...withoutVariance(d), startCash: null, expectedCash: null }),
         dayNumber: Number(d.date.slice(8, 10)),
         inMonth: d.date >= monthStart && d.date <= lastOfMonth,
       })),
@@ -710,9 +712,8 @@ export interface AuditMonthSummary {
  * whole range.
  */
 export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSummary[]> {
-  await requireModule('cashflow');
+  await requireModule('audit');
   const isAdmin = (await auth())?.user?.role === 'admin';
-  if (!isAdmin) throw new Error('Admin access required.');
 
   const today = phDateStr();
   const [cy, cm] = today.split('-').map(Number) as [number, number];
@@ -739,7 +740,9 @@ export async function getAuditMonthSummaries(count = 12): Promise<AuditMonthSumm
       monthLabel: monthLabelOf(monthStart),
       cash: forViewer(monthCash(monthStart, openingRows, flows), isAdmin),
       summary: summarizeAuditDays(
-        days.filter((d) => d.date.startsWith(prefix)),
+        days
+          .filter((d) => d.date.startsWith(prefix))
+          .map((d) => (isAdmin ? d : withoutVariance(d))),
         today,
       ),
     };

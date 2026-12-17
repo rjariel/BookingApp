@@ -1,0 +1,1 @@
+ALTER TYPE "public"."module_slug" ADD VALUE 'audit';

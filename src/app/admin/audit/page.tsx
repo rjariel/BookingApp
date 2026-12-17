@@ -1,13 +1,15 @@
-import { requireAdminPage } from '@/lib/permissions';
+import { auth } from '@/auth';
+import { requireModule } from '@/lib/permissions';
 import { AuditClient } from './_components/AuditClient';
 
 export const metadata = { title: 'Audit' };
 
 export default async function AuditPage() {
-  // Admin-only: staff count the drawer blind, and the Audit page's per-day
-  // figures would let them work out expected cash. Staff file EOD and submit
-  // Daily Closing from Finance.
-  await requireAdminPage();
+  // Staff see the Audit page only when their role has the Audit module. They
+  // still count the drawer blind: expected cash and variance are stripped
+  // server-side (getMonthlyAuditCalendar / getAuditMonthSummaries).
+  await requireModule('audit');
+  const session = await auth();
 
-  return <AuditClient isAdmin />;
+  return <AuditClient isAdmin={session?.user?.role === 'admin'} />;
 }

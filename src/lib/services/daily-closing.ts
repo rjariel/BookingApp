@@ -25,6 +25,7 @@ import type {
   ClosingPendingEdit,
   ClosingWithdrawal,
 } from '@/lib/daily-closing';
+import { methodPayments } from '@/lib/payment-methods';
 import { addDays, loadAuditDays, round2 } from '@/lib/services/audit-days';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
@@ -175,9 +176,14 @@ export async function loadClosingInputs(
   const pendingByDay = new Map<string, ClosingPendingEdit[]>();
   for (const r of pendingRows) {
     const affected = new Set(
-      [r.oldValues.date, r.newValues.date, r.newValues[PAID_ON_KEY]].filter(
-        (d): d is string => typeof d === 'string' && d >= start && d <= endInclusive,
-      ),
+      // A method change moves money on the days those payments were made.
+      (
+        methodPayments(r.oldValues)?.map((p) => p.date) ?? [
+          r.oldValues.date,
+          r.newValues.date,
+          r.newValues[PAID_ON_KEY],
+        ]
+      ).filter((d): d is string => typeof d === 'string' && d >= start && d <= endInclusive),
     );
     const item: ClosingPendingEdit = {
       id: r.id,

@@ -15,7 +15,6 @@ export default function CashAdvanceForm({
   defaultDate: string;
   staffOptions: StaffOption[];
 }) {
-  // Unique ids: Finance's Overview shows this form while Add Transaction can show it too.
   const uid = useId();
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) => {

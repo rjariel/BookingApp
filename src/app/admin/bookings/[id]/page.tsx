@@ -34,6 +34,7 @@ import { addonUnitPrice, overpaidAmount } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import AddonsPanel from '../_components/AddonsPanel';
 import AdvanceIcon from '../_components/AdvanceIcon';
+import { ChangeMethodDrawer } from '../_components/ChangeMethodDrawer';
 import DeleteBookingButton from '../_components/DeleteBookingButton';
 import NotesForm from '../_components/NotesForm';
 import PackageEditor from '../_components/PackageEditor';
@@ -41,7 +42,12 @@ import RecordPaymentForm from '../_components/RecordPaymentForm';
 import StatusBadge from '../_components/StatusBadge';
 import StatusTransitionButton from '../_components/StatusTransitionButton';
 import VerifyReceiptForm from '../_components/VerifyReceiptForm';
-import { saveBookingAddons, updateBookingPayment, verifyOnlineBooking } from '../actions';
+import {
+  changePaymentMethods,
+  saveBookingAddons,
+  updateBookingPayment,
+  verifyOnlineBooking,
+} from '../actions';
 
 const addonsPaymentModes = alias(paymentModes, 'addons_payment_modes');
 const preferredPaymentModes = alias(paymentModes, 'preferred_payment_modes');
@@ -562,6 +568,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             amountPaid={String(packageAmountPaid)}
             paymentModeId={booking.paymentMode?.id ?? booking.preferredPaymentMode?.id ?? null}
             recordedModeId={booking.paymentMode?.id ?? null}
+            severalPayments={payments.filter((p) => p.bucket === 'package').length > 1}
             paymentModes={allPaymentModes}
             isAdmin={isAdmin}
             sessionDate={phDateStr(booking.startsAt)}
@@ -594,6 +601,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             addonsPaid={addonsAmountPaidNum}
             paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
             paidByLabel={paidBy(payments, 'addons')}
+            severalPayments={payments.filter((p) => p.bucket === 'addons').length > 1}
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
             canEditItems={canEditAddons}
@@ -607,10 +615,30 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       </div>
 
       {/* Payment history — every payment and correction, dated when collected */}
-      <section className="mb-8">
-        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Payment history
-        </h2>
+      <section id="payment-history" className="mb-8 scroll-mt-[11rem]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Payment history
+          </h2>
+          {payments.length > 0 && (
+            <ChangeMethodDrawer
+              payments={payments.map((p) => ({
+                id: p.id,
+                bucket: p.bucket,
+                date: phDateStr(p.paidAt),
+                amount: p.amount,
+                modeId: p.modeId,
+                mode: p.mode,
+              }))}
+              modes={allPaymentModes}
+              isAdmin={isAdmin}
+              action={async (formData: FormData) => {
+                'use server';
+                return changePaymentMethods(id, formData);
+              }}
+            />
+          )}
+        </div>
         {payments.length === 0 ? (
           <p className="text-sm text-zinc-400">No payments recorded yet.</p>
         ) : (

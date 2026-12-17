@@ -15,6 +15,7 @@ import {
   isStaleRequest,
   showEditValue,
 } from '@/lib/cash-edits';
+import { methodPayments } from '@/lib/payment-methods';
 import { PH_TIMEZONE } from '@/lib/timezone';
 import ReviewEditButtons from '../../cashflow/_components/ReviewEditButtons';
 
@@ -60,7 +61,20 @@ function ChangeTable({
   after: CashEditValues;
   options: EditOptions;
 }) {
-  const changes = diffCashEdit(kind, before, after);
+  const to = methodPayments(after);
+  const changes =
+    methodPayments(before)?.map((p, i) => ({
+      key: p.id,
+      label: `${p.bucket === 'package' ? 'Package' : 'Add-ons'} ${showEditValue('amount', String(p.amount))} · ${p.date}`,
+      from: showEditValue('paymentModeId', p.modeId, options),
+      to: showEditValue('paymentModeId', to?.[i]?.modeId ?? null, options),
+    })) ??
+    diffCashEdit(kind, before, after).map((c) => ({
+      key: c.field,
+      label: CASH_EDIT_FIELD_LABELS[c.field] ?? c.field,
+      from: showEditValue(c.field, c.from, options),
+      to: showEditValue(c.field, c.to, options),
+    }));
   return (
     <table className="text-xs">
       <thead>
@@ -72,16 +86,12 @@ function ChangeTable({
       </thead>
       <tbody>
         {changes.map((c) => (
-          <tr key={c.field} className="align-top">
-            <td className="py-0.5 pr-3 text-zinc-500">
-              {CASH_EDIT_FIELD_LABELS[c.field] ?? c.field}
-            </td>
+          <tr key={c.key} className="align-top">
+            <td className="py-0.5 pr-3 text-zinc-500">{c.label}</td>
             <td className="py-0.5 pr-3 text-zinc-600 line-through decoration-zinc-400 dark:text-zinc-400">
-              {showEditValue(c.field, c.from, options)}
+              {c.from}
             </td>
-            <td className="py-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
-              {showEditValue(c.field, c.to, options)}
-            </td>
+            <td className="py-0.5 font-semibold text-zinc-900 dark:text-zinc-100">{c.to}</td>
           </tr>
         ))}
       </tbody>

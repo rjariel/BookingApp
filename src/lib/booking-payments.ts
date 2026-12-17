@@ -567,6 +567,7 @@ export interface BookingPaymentRow {
   bucket: PaymentBucket;
   amount: number;
   mode: string | null;
+  modeId: string | null;
   paidAt: Date;
   recordedBy: string | null;
 }
@@ -579,6 +580,7 @@ export async function loadBookingPayments(bookingId: string): Promise<BookingPay
       bucket: bookingPayments.bucket,
       amount: bookingPayments.amount,
       mode: paymentModes.name,
+      modeId: bookingPayments.paymentModeId,
       paidAt: bookingPayments.paidAt,
       recordedBy: users.name,
     })

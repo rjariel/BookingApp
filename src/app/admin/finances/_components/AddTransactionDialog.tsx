@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { canLeave, SIDE_DRAWER } from '@/components/side-drawer';
+import { canLeave, DrawerHeader, SIDE_DRAWER } from '@/components/side-drawer';
 import CashAdvanceForm, { type StaffOption } from '../../cashflow/_components/CashAdvanceForm';
 import CashReportForm from '../../cashflow/_components/CashReportForm';
 import IncomeForm from '../../cashflow/_components/IncomeForm';
@@ -153,28 +153,7 @@ export default function AddTransactionDialog({
         className={`${SIDE_DRAWER} bg-white text-zinc-900 backdrop:bg-black/50 sm:border-zinc-200 dark:bg-zinc-950 dark:text-zinc-100 dark:sm:border-zinc-800`}
       >
         <div className="flex h-dvh flex-col">
-          <header className="flex items-center justify-between gap-4 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
-            <h2 id={`${uid}-title`} className="text-base font-semibold">
-              Add transaction
-            </h2>
-            <button
-              type="button"
-              onClick={close}
-              aria-label="Close"
-              className="-m-1 rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
-          </header>
+          <DrawerHeader titleId={`${uid}-title`} title="Add transaction" onClose={close} />
 
           <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
             <fieldset>

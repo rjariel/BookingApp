@@ -24,6 +24,7 @@ import {
 import { lockKey } from '@/lib/db-lock';
 import { requireModule } from '@/lib/permissions';
 import { addDays } from '@/lib/services/audit-days';
+import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import {
   loadClosingInputs,
   loadClosings,
@@ -342,6 +343,20 @@ export async function reviewDailyClosing(formData: FormData): Promise<ActionResu
     },
   });
   revalidateClosing();
+  return { ok: true, data: undefined };
+}
+
+/**
+ * Admin: run the checks again on the waiting closings with the records as they
+ * are now. Corrections do this by themselves; this covers a closing whose
+ * records changed another way (e.g. a late entry).
+ */
+export async function recheckDailyClosings(): Promise<ActionResult> {
+  const { actorId, isAdmin } = await viewer();
+  if (!isAdmin) return { ok: false, error: 'Admin access required.' };
+  if (!(await recheckWaitingClosings(actorId))) {
+    return { ok: false, error: 'Could not check again. Try once more.' };
+  }
   return { ok: true, data: undefined };
 }
 

@@ -9,6 +9,7 @@ import {
   addons,
   bookingAddons,
   bookingItems,
+  bookingPayments,
   bookingReceipts,
   bookings,
   clients,
@@ -20,11 +21,13 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import { startTimeOptions } from '@/lib/availability';
-import { recordBucketChange } from '@/lib/booking-payments';
+import { applyPaymentMethods } from '@/lib/booking-payment-edits';
+import { type PaymentBucket, recordBucketChange } from '@/lib/booking-payments';
 import { canEditBookingAddons, canEditBookingItems, isRebookable } from '@/lib/booking-rules';
 import { resolvePaidAt } from '@/lib/booking-timing';
 import { fileEditRequest, loadEntry } from '@/lib/cash-edit-entries';
 import { diffCashEdit, isPaymentEdit, PAID_ON_KEY } from '@/lib/cash-edits';
+import { lockKey } from '@/lib/db-lock';
 import {
   assertSlotFree,
   loadDaySchedule,
@@ -33,6 +36,14 @@ import {
   SlotTakenError,
 } from '@/lib/online-availability';
 import { BOOKING_STEP_MIN } from '@/lib/online-booking';
+import {
+  encodeMethodPayments,
+  isMethodOnlyEdit,
+  type MethodPayment,
+  methodChangeError,
+  PAYMENT_METHODS_KEY,
+  PICK_PAYMENTS_ERROR,
+} from '@/lib/payment-methods';
 import { type PaymentSplit, parsePaymentSplits, splitError } from '@/lib/payment-splits';
 import { requireModule } from '@/lib/permissions';
 import {
@@ -121,6 +132,115 @@ async function requestPaymentCorrection(
   revalidatePath(`/admin/bookings/${bookingId}`);
   revalidatePath('/admin/finances');
   return { ok: true, data: { status: 'requested' } };
+}
+
+/** True when a bucket was paid in several payments, so "its method" is ambiguous. */
+async function hasSeveralPayments(bookingId: string, bucket: PaymentBucket): Promise<boolean> {
+  const rows = await db
+    .select({ id: bookingPayments.id })
+    .from(bookingPayments)
+    .where(and(eq(bookingPayments.bookingId, bookingId), eq(bookingPayments.bucket, bucket)))
+    .limit(2);
+  return rows.length > 1;
+}
+
+const changeMethodsSchema = z.object({
+  paymentIds: z.array(z.string().uuid()).min(1, 'Pick at least one payment to change.').max(100),
+  paymentModeId: z.string().uuid('Pick how it was really paid.'),
+});
+
+/**
+ * Correct how chosen payments of a booking were made (e.g. saved as Cash,
+ * really GCash). Amounts and dates stay. Same rule as other payment edits:
+ * staff send a request, admins save at once, both with a reason.
+ */
+export async function changePaymentMethods(
+  id: string,
+  formData: FormData,
+): Promise<PaymentSaveResult> {
+  await requireModule('bookings');
+  const actorId = await getActorId();
+  if (!actorId) return { ok: false, error: 'Sign in again.' };
+  const parsed = changeMethodsSchema.safeParse({
+    paymentIds: formData.getAll('paymentId'),
+    paymentModeId: formData.get('paymentModeId'),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input.' };
+  }
+  const { paymentIds, paymentModeId: modeId } = parsed.data;
+  const reason = readChangeReason(formData);
+  if (!reason) return { ok: false, error: REASON_REQUIRED };
+
+  const [entry, rows, [mode]] = await Promise.all([
+    loadEntry(db, 'booking_payment', id),
+    db
+      .select({
+        id: bookingPayments.id,
+        bucket: bookingPayments.bucket,
+        amount: bookingPayments.amount,
+        modeId: bookingPayments.paymentModeId,
+        paidAt: bookingPayments.paidAt,
+      })
+      .from(bookingPayments)
+      .where(and(eq(bookingPayments.bookingId, id), inArray(bookingPayments.id, paymentIds)))
+      .orderBy(bookingPayments.paidAt, bookingPayments.createdAt),
+    db
+      .select({ id: paymentModes.id })
+      .from(paymentModes)
+      .where(and(eq(paymentModes.id, modeId), eq(paymentModes.active, true)))
+      .limit(1),
+  ]);
+  if (!entry) return { ok: false, error: 'Booking not found.' };
+  if (!mode) return { ok: false, error: 'That payment method is no longer offered.' };
+  if (rows.length !== new Set(paymentIds).size) return { ok: false, error: PAYMENT_CHANGED };
+
+  const chosen: MethodPayment[] = rows.map(({ paidAt, amount, ...r }) => ({
+    ...r,
+    amount: parseFloat(amount),
+    date: phDateStr(paidAt),
+  }));
+  const problem = methodChangeError(chosen, modeId);
+  if (problem) return { ok: false, error: problem };
+  const oldValues = { ...entry.values, [PAYMENT_METHODS_KEY]: encodeMethodPayments(chosen) };
+  const newValues = {
+    ...entry.values,
+    [PAYMENT_METHODS_KEY]: encodeMethodPayments(chosen.map((p) => ({ ...p, modeId }))),
+  };
+
+  const admin = await isAdminUser();
+  let requestId: string | undefined;
+  if (admin) {
+    const applied = await db.transaction(async (tx) => {
+      // Takes turns with approvals of the same booking (see reviewCashEdit).
+      await lockKey(tx, `edit:booking_payment:${id}`);
+      return applyPaymentMethods(tx, id, chosen, modeId);
+    });
+    if (!applied) return { ok: false, error: PAYMENT_CHANGED };
+  } else {
+    const filed = await fileEditRequest(db, {
+      kind: 'booking_payment',
+      id,
+      requestedBy: actorId,
+      reason,
+      oldValues,
+      newValues,
+    });
+    if (!filed.ok) return filed;
+    requestId = filed.requestId;
+  }
+  await logActivity({
+    actorId,
+    action: admin ? 'admin_edit' : 'edit_requested',
+    entityType: 'booking_payment',
+    entityId: id,
+    summary: { ...(requestId && { requestId }), date: entry.date, oldValues, newValues, reason },
+  });
+  if (admin) await recheckWaitingClosings(actorId);
+  revalidatePath(`/admin/bookings/${id}`);
+  revalidatePath('/admin/finances');
+  revalidatePath('/admin');
+  return { ok: true, data: { status: admin ? 'saved' : 'requested' } };
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -905,6 +1025,15 @@ export async function updateBookingPayment(
     { amount: oldPackagePaid, modeId: booking.paymentModeId },
     { amount: packagePaid, modeId: packagePaid > 0 ? raw.data.paymentModeId || null : null },
   );
+  if (
+    isMethodOnlyEdit(
+      { amount: oldPackagePaid, modeId: booking.paymentModeId },
+      { amount: packagePaid, modeId: raw.data.paymentModeId || null },
+    ) &&
+    (await hasSeveralPayments(id, 'package'))
+  ) {
+    return { ok: false, error: PICK_PAYMENTS_ERROR };
+  }
   const changeReason = editing ? readChangeReason(formData) : null;
   if (editing && !changeReason) return { ok: false, error: REASON_REQUIRED };
   const admin = editing ? await isAdminUser() : false;
@@ -1187,6 +1316,15 @@ export async function saveBookingAddons(
     { amount: currentAddonsPaid, modeId: booking.addonsPaymentModeId },
     { amount: newAddonsPaid, modeId: newAddonsPaid > 0 ? modeId : null },
   );
+  if (
+    isMethodOnlyEdit(
+      { amount: currentAddonsPaid, modeId: booking.addonsPaymentModeId },
+      { amount: newAddonsPaid, modeId },
+    ) &&
+    (await hasSeveralPayments(id, 'addons'))
+  ) {
+    return { ok: false, error: PICK_PAYMENTS_ERROR };
+  }
   const changeReason = editing ? readChangeReason(formData) : null;
   if (editing && !changeReason) return { ok: false, error: REASON_REQUIRED };
   const requesting = editing && !(await isAdminUser());

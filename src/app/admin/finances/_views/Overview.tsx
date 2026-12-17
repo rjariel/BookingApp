@@ -16,7 +16,6 @@ import {
 import { loadDailyPayments } from '@/lib/booking-payments';
 import { type CashEditKind, type CashEditValues, normalizeAmount } from '@/lib/cash-edits';
 import { phDateStr } from '@/lib/timezone';
-import CashAdvanceForm, { type StaffOption } from '../../cashflow/_components/CashAdvanceForm';
 import EditEntryDialog from '../../cashflow/_components/EditEntryDialog';
 import OpeningBalanceForm from '../../cashflow/_components/OpeningBalanceForm';
 import { addDays } from '../_lib/range';
@@ -74,34 +73,21 @@ export default async function FinanceOverview({
   staffName,
   from,
   to,
-  activeStaff,
 }: {
   isAdmin: boolean;
   userId: string;
   staffName: string;
   from: string;
   to: string;
-  /** Who a cash advance can be recorded for (admins only; empty for staff). */
-  activeStaff: StaffOption[];
 }) {
   // Today's date string (YYYY-MM-DD) in PH time — matches `spentOn`/`date` columns
   const today = phDateStr();
-  if (isAdmin) return <AdminView today={today} from={from} to={to} activeStaff={activeStaff} />;
+  if (isAdmin) return <AdminView today={today} from={from} to={to} />;
   return <StaffView today={today} staffId={userId} staffName={staffName} />;
 }
 
 // ── Admin View ─────────────────────────────────────────────────────────
-async function AdminView({
-  today,
-  from,
-  to,
-  activeStaff,
-}: {
-  today: string;
-  from: string;
-  to: string;
-  activeStaff: StaffOption[];
-}) {
+async function AdminView({ today, from, to }: { today: string; from: string; to: string }) {
   // Every query on this page is independent of the others (only the three
   // all-time totals wait for the opening-balance date), so they all run in one
   // parallel batch. Run one after another, each is a full DB round trip.
@@ -513,89 +499,87 @@ async function AdminView({
           </span>
         </summary>
         <p className="mb-3 text-xs text-zinc-500">
-          Loans to staff and repayments. Outstanding = advanced − repaid, all time.
+          Loans to staff and repayments. Outstanding = advanced − repaid, all time. Record one with
+          Add Transaction → Cash advance.
         </p>
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
-          <CashAdvanceForm defaultDate={today} staffOptions={activeStaff} />
-          <div className="space-y-4">
-            {advanceBalanceRows.length > 0 && (
+        <div className="max-w-4xl space-y-4">
+          {advanceBalanceRows.length > 0 && (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className={THEAD}>
+                  <th className={TH}>Staff</th>
+                  <th className={`${TH} text-right`}>Advanced</th>
+                  <th className={`${TH} text-right`}>Repaid</th>
+                  <th className={`${TH} text-right`}>Outstanding</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {advanceBalanceRows.map((b) => (
+                  <tr key={b.name}>
+                    <td className={TD}>{b.name}</td>
+                    <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                      {fmt(b.advanced)}
+                    </td>
+                    <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                      {fmt(b.repaid)}
+                    </td>
+                    <td
+                      className={`${TD} text-right font-semibold tabular-nums ${
+                        b.outstanding > 0.01
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {fmt(b.outstanding)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {advanceRows.length === 0 ? (
+            <p className="text-sm text-zinc-400">No cash advances recorded.</p>
+          ) : (
+            <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className={THEAD}>
+                    <th className={TH}>Date</th>
                     <th className={TH}>Staff</th>
-                    <th className={`${TH} text-right`}>Advanced</th>
-                    <th className={`${TH} text-right`}>Repaid</th>
-                    <th className={`${TH} text-right`}>Outstanding</th>
+                    <th className={TH}>Type</th>
+                    <th className={`${TH} text-right`}>Amount</th>
+                    <th className={TH}>Reason</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {advanceBalanceRows.map((b) => (
-                    <tr key={b.name}>
-                      <td className={TD}>{b.name}</td>
-                      <td className={`${TD} text-right tabular-nums text-zinc-500`}>
-                        {fmt(b.advanced)}
+                  {advanceRows.map((row) => (
+                    <tr key={row.id}>
+                      <td className={`${TD} text-zinc-500`}>{row.date}</td>
+                      <td className={TD}>{row.staffName ?? row.staffEmail ?? '—'}</td>
+                      <td className={TD}>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            row.type === 'advance'
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'
+                              : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
+                          }`}
+                        >
+                          {row.type === 'advance' ? 'Advance' : 'Repayment'}
+                        </span>
                       </td>
-                      <td className={`${TD} text-right tabular-nums text-zinc-500`}>
-                        {fmt(b.repaid)}
-                      </td>
+                      <td className={`${TD} text-right tabular-nums`}>{fmt(row.amount)}</td>
                       <td
-                        className={`${TD} text-right font-semibold tabular-nums ${
-                          b.outstanding > 0.01
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
+                        className={`${TD} max-w-[200px] truncate text-xs text-zinc-500`}
+                        title={[row.reason, row.notes].filter(Boolean).join(' · ') || undefined}
                       >
-                        {fmt(b.outstanding)}
+                        {[row.reason, row.notes].filter(Boolean).join(' · ') || '—'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-            {advanceRows.length === 0 ? (
-              <p className="text-sm text-zinc-400">No cash advances recorded.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className={THEAD}>
-                      <th className={TH}>Date</th>
-                      <th className={TH}>Staff</th>
-                      <th className={TH}>Type</th>
-                      <th className={`${TH} text-right`}>Amount</th>
-                      <th className={TH}>Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {advanceRows.map((row) => (
-                      <tr key={row.id}>
-                        <td className={`${TD} text-zinc-500`}>{row.date}</td>
-                        <td className={TD}>{row.staffName ?? row.staffEmail ?? '—'}</td>
-                        <td className={TD}>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                              row.type === 'advance'
-                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'
-                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
-                            }`}
-                          >
-                            {row.type === 'advance' ? 'Advance' : 'Repayment'}
-                          </span>
-                        </td>
-                        <td className={`${TD} text-right tabular-nums`}>{fmt(row.amount)}</td>
-                        <td
-                          className={`${TD} max-w-[200px] truncate text-xs text-zinc-500`}
-                          title={[row.reason, row.notes].filter(Boolean).join(' · ') || undefined}
-                        >
-                          {[row.reason, row.notes].filter(Boolean).join(' · ') || '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </details>
     </div>

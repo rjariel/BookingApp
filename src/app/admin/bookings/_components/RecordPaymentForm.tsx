@@ -5,6 +5,7 @@ import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { isPaymentEdit } from '@/lib/cash-edits';
+import { isMethodOnlyEdit, PICK_PAYMENTS_ERROR } from '@/lib/payment-methods';
 import { phDateStr } from '@/lib/timezone';
 import { type PaymentEditChange, PaymentEditDialog } from './PaymentEditDialog';
 import { SplitPaymentFields } from './SplitPaymentFields';
@@ -19,6 +20,8 @@ type Props = {
   paymentModeId: string | null;
   /** Method saved on this bucket now (null when nothing is recorded). */
   recordedModeId: string | null;
+  /** Paid in more than one payment, so changing the method needs picking which. */
+  severalPayments: boolean;
   paymentModes: PaymentMode[];
   /** Admins save a payment correction now (with a reason); staff send it for approval. */
   isAdmin: boolean;
@@ -43,6 +46,7 @@ export default function RecordPaymentForm({
   amountPaid,
   paymentModeId,
   recordedModeId,
+  severalPayments,
   paymentModes,
   isAdmin,
   action,
@@ -72,7 +76,11 @@ export default function RecordPaymentForm({
   // Set when Save would change money already recorded: the reason dialog is open.
   const [review, setReview] = useState<{ fd: FormData; change: PaymentEditChange } | null>(null);
 
+  // Method changed, but it was paid in several payments: they pick which ones instead.
+  const [pickPayments, setPickPayments] = useState(false);
+
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    setPickPayments(false);
     const next = parseFloat(amount) || 0;
     const change: PaymentEditChange = {
       before: { amount: parseFloat(amountPaid) || 0, modeId: recordedModeId },
@@ -80,6 +88,10 @@ export default function RecordPaymentForm({
     };
     if (!isPaymentEdit(change.before, change.after)) return; // a new payment: save as usual
     e.preventDefault();
+    if (severalPayments && isMethodOnlyEdit(change.before, change.after)) {
+      setPickPayments(true);
+      return;
+    }
     setReview({ fd: new FormData(e.currentTarget), change });
   };
 
@@ -228,6 +240,15 @@ export default function RecordPaymentForm({
             </span>
           )}
         </label>
+
+        {pickPayments && (
+          <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
+            {PICK_PAYMENTS_ERROR}{' '}
+            <a href="#payment-history" className="underline underline-offset-2">
+              Go to Payment history
+            </a>
+          </p>
+        )}
 
         <div className="flex items-center gap-2 pt-1">
           <button

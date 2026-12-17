@@ -26,15 +26,16 @@ import { loadClosingInputs, loadClosingTolerance } from '@/lib/services/daily-cl
  *
  * Call it after the correction is committed, and only for admin actions: a
  * plain new entry by staff never approves a closing. The correction is already
- * saved, so a failure here is logged and leaves the closing as it was.
+ * saved, so a failure here is logged and leaves the closing as it was
+ * (returns false).
  */
-export async function recheckWaitingClosings(actorId: string): Promise<void> {
+export async function recheckWaitingClosings(actorId: string): Promise<boolean> {
   try {
     const waiting = await db
       .select({ id: dailyClosings.id, date: dailyClosings.date })
       .from(dailyClosings)
       .where(eq(dailyClosings.status, 'needs_review'));
-    if (waiting.length === 0) return;
+    if (waiting.length === 0) return true;
     const tolerance = await loadClosingTolerance();
     let touched = false;
     for (const { id, date } of waiting) {
@@ -44,8 +45,10 @@ export async function recheckWaitingClosings(actorId: string): Promise<void> {
       revalidatePath('/admin/finances');
       revalidatePath('/admin/audit');
     }
+    return true;
   } catch (error) {
     console.error('[daily-closing] recheck after a correction failed', error);
+    return false;
   }
 }
 

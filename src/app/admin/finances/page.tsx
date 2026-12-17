@@ -211,7 +211,6 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
           staffName={user.name ?? user.email ?? 'You'}
           from={from}
           to={to}
-          activeStaff={activeStaff}
         />
       )}
 

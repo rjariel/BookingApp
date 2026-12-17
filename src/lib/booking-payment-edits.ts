@@ -1,9 +1,10 @@
 import 'server-only';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { db } from '@/db';
-import { bookings } from '@/db/schema';
+import { bookingPayments, bookings } from '@/db/schema';
 import { type PaymentBucket, recordBucketChange } from '@/lib/booking-payments';
 import type { CashEditValues } from '@/lib/cash-edits';
+import { bucketModeAfter, type MethodPayment } from '@/lib/payment-methods';
 import { paymentStatusFor } from '@/lib/pricing';
 
 // Applies an approved booking payment correction (Finance → Approvals). The
@@ -76,4 +77,62 @@ export async function applyBookingPaymentEdit(
       paymentStatus: paymentStatusFor(total, combined),
     })
     .where(eq(bookings.id, bookingId));
+}
+
+/**
+ * Switch the chosen payments (`chosen`, as they were when picked) to `modeId`.
+ * Each keeps its amount and date, so the money moves between cash and
+ * GCash/bank on the day it was paid. Returns false, writing nothing, when one
+ * of them has changed or is gone since it was picked.
+ */
+export async function applyPaymentMethods(
+  tx: Tx,
+  bookingId: string,
+  chosen: MethodPayment[],
+  modeId: string,
+): Promise<boolean> {
+  // Same lock as a payment save, so the two take turns.
+  const [booking] = await tx
+    .select({ package: bookings.paymentModeId, addons: bookings.addonsPaymentModeId })
+    .from(bookings)
+    .where(eq(bookings.id, bookingId))
+    .for('update')
+    .limit(1);
+  if (!booking) return false;
+  const rows = await tx
+    .select({
+      id: bookingPayments.id,
+      bucket: bookingPayments.bucket,
+      amount: bookingPayments.amount,
+      modeId: bookingPayments.paymentModeId,
+    })
+    .from(bookingPayments)
+    .where(eq(bookingPayments.bookingId, bookingId));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const unchanged = chosen.every((p) => {
+    const now = byId.get(p.id);
+    return now && now.modeId === p.modeId && parseFloat(now.amount) === p.amount;
+  });
+  if (!unchanged) return false;
+
+  const ids = new Set(chosen.map((p) => p.id));
+  await tx
+    .update(bookingPayments)
+    .set({ paymentModeId: modeId })
+    .where(and(eq(bookingPayments.bookingId, bookingId), inArray(bookingPayments.id, [...ids])));
+
+  const after = rows.map((r) => (ids.has(r.id) ? { ...r, modeId } : r));
+  const modeOf = (bucket: PaymentBucket) =>
+    chosen.some((p) => p.bucket === bucket)
+      ? bucketModeAfter(
+          after.filter((r) => r.bucket === bucket),
+          booking[bucket],
+          modeId,
+        )
+      : booking[bucket];
+  await tx
+    .update(bookings)
+    .set({ paymentModeId: modeOf('package'), addonsPaymentModeId: modeOf('addons') })
+    .where(eq(bookings.id, bookingId));
+  return true;
 }

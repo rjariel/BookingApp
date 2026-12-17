@@ -5,6 +5,7 @@ import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { isPaymentEdit } from '@/lib/cash-edits';
+import { isMethodOnlyEdit, PICK_PAYMENTS_ERROR } from '@/lib/payment-methods';
 import { phDateStr } from '@/lib/timezone';
 import { type PaymentEditChange, PaymentEditDialog } from './PaymentEditDialog';
 import { SplitPaymentFields } from './SplitPaymentFields';
@@ -25,6 +26,8 @@ type Props = {
   paymentMode: PaymentMode | null;
   /** How the add-ons were paid, from the ledger, e.g. "Cash ₱100 · GCash ₱150" when split. */
   paidByLabel?: string | null;
+  /** Paid in more than one payment, so changing the method needs picking which. */
+  severalPayments: boolean;
   paymentModes: PaymentMode[];
   /** The session's date ("YYYY-MM-DD", PH), used to default "Date paid". */
   sessionDate: string;
@@ -51,6 +54,7 @@ export default function AddonsPanel({
   addonsPaid,
   paymentMode,
   paidByLabel,
+  severalPayments,
   paymentModes,
   sessionDate,
   canEditItems,
@@ -79,7 +83,11 @@ export default function AddonsPanel({
   const [review, setReview] = useState<{ fd: FormData; change: PaymentEditChange } | null>(null);
   const requested = state?.ok && state.data?.status === 'requested';
 
+  // Method changed, but it was paid in several payments: they pick which ones instead.
+  const [pickPayments, setPickPayments] = useState(false);
+
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    setPickPayments(false);
     const next = parseFloat(amount) || 0;
     const change: PaymentEditChange = {
       before: { amount: addonsPaid, modeId: paymentMode?.id ?? null },
@@ -87,6 +95,10 @@ export default function AddonsPanel({
     };
     if (!isPaymentEdit(change.before, change.after)) return; // a new payment: save as usual
     e.preventDefault();
+    if (severalPayments && isMethodOnlyEdit(change.before, change.after)) {
+      setPickPayments(true);
+      return;
+    }
     setReview({ fd: new FormData(e.currentTarget), change });
   };
 
@@ -375,6 +387,15 @@ export default function AddonsPanel({
             className={inputCls}
           />
         </label>
+
+        {pickPayments && (
+          <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
+            {PICK_PAYMENTS_ERROR}{' '}
+            <a href="#payment-history" className="underline underline-offset-2">
+              Go to Payment history
+            </a>
+          </p>
+        )}
 
         <div className="flex items-center gap-2">
           <button

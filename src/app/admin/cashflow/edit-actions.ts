@@ -14,7 +14,7 @@ import {
   expenseTypes,
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
-import { applyBookingPaymentEdit } from '@/lib/booking-payment-edits';
+import { applyBookingPaymentEdit, applyPaymentMethods } from '@/lib/booking-payment-edits';
 import { type Entry, fileEditRequest, loadEntry } from '@/lib/cash-edit-entries';
 import {
   CASH_EDIT_KINDS,
@@ -28,6 +28,7 @@ import {
   PAID_ON_KEY,
 } from '@/lib/cash-edits';
 import { lockKey } from '@/lib/db-lock';
+import { methodPayments } from '@/lib/payment-methods';
 import { requireModule } from '@/lib/permissions';
 import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import { phDateStr, validDateParam } from '@/lib/timezone';
@@ -393,7 +394,15 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
       if (isStaleRequest(request.entityType, entry.values, request.oldValues)) {
         return { request, entry, outcome: 'stale' as const };
       }
-      if (request.entityType === 'booking_payment') {
+      const picked =
+        request.entityType === 'booking_payment' ? methodPayments(request.oldValues) : null;
+      if (picked) {
+        // A method change of chosen payments (the booking's Payment history).
+        const to = methodPayments(request.newValues)?.[0]?.modeId;
+        if (!to || !(await applyPaymentMethods(tx, request.entityId, picked, to))) {
+          return { request, entry, outcome: 'stale' as const };
+        }
+      } else if (request.entityType === 'booking_payment') {
         // Dated like a direct save would have been: the day the money moved.
         const paidOn = request.newValues[PAID_ON_KEY] ?? null;
         const paidAt =

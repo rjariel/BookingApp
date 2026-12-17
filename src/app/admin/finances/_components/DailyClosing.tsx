@@ -13,13 +13,14 @@ import { PH_TIMEZONE } from '@/lib/timezone';
 import {
   type ClosingView,
   getDailyClosing,
+  recheckDailyClosings,
   reviewDailyClosing,
   setClosingTolerance,
   submitDailyClosing,
 } from '../closing-actions';
 
 const peso = (v: number) =>
-  `₱${v.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${v < 0 ? '−' : ''}₱${Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (v: number) =>
   Math.abs(v) < 0.005 ? peso(0) : `${v > 0 ? '+' : '−'}${peso(Math.abs(v))}`;
 const when = (iso: string) =>
@@ -268,6 +269,9 @@ function ClosingBody({
               />
             ))}
           </dl>
+          {v.isAdmin && c.status === 'needs_review' && (
+            <RecheckButton own={c.own} onChanged={onChanged} />
+          )}
         </Card>
       )}
 
@@ -327,10 +331,45 @@ function ClosingBody({
   );
 }
 
+/** Admin: replace the saved figures of the waiting closing with today's records. */
+function RecheckButton({ own, onChanged }: { own: boolean; onChanged: () => void }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            setError(null);
+            const r = await recheckDailyClosings();
+            if (r.ok) onChanged();
+            else setError(r.error);
+          })
+        }
+        className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:opacity-80 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        {pending ? 'Checking…' : 'Check again with current records'}
+      </button>
+      <span className={`text-xs ${MUTED}`}>
+        {own
+          ? 'Updates the figures below. Another admin still has to approve it.'
+          : 'Updates the figures below. If every check passes, the closing is approved.'}
+      </span>
+      {error && (
+        <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 const HISTORY_LABEL: Record<string, string> = {
   closing_submitted: 'Submitted',
   closing_resubmitted: 'Submitted again',
-  closing_rechecked: 'Checked again after a correction',
+  closing_rechecked: 'Checked again with current records',
   closing_auto_approved: 'Approved automatically',
   closing_approved: 'Approved by admin',
   closing_rejected: 'Sent back to staff',

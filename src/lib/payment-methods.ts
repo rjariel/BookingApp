@@ -69,3 +69,24 @@ export function isMethodOnlyEdit(
   const from = Math.round(before.amount * 100);
   return from > 0 && from === Math.round(next.amount * 100) && before.modeId !== next.modeId;
 }
+
+/**
+ * How money was paid, from its ledger rows: one method's name, or each method
+ * with its amount when it was split (e.g. "GCash ₱150.00 · Cash ₱100.00").
+ * A payment with no method recorded counts as Cash, as in the audit.
+ */
+export function paidByLabel(payments: { mode: string | null; amount: number }[]): string | null {
+  const byMode = new Map<string, number>();
+  for (const p of payments) {
+    const mode = p.mode ?? 'Cash';
+    byMode.set(mode, (byMode.get(mode) ?? 0) + p.amount);
+  }
+  const parts = [...byMode].filter(([, amount]) => amount >= 0.01);
+  if (parts.length <= 1) return parts[0]?.[0] ?? null;
+  return parts
+    .map(
+      ([mode, amount]) =>
+        `${mode} ₱${amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`,
+    )
+    .join(' · ');
+}

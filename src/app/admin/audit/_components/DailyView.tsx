@@ -178,13 +178,7 @@ function DayCell({
         <span className={`text-sm font-semibold ${quiet ? UI.muted : UI.heading}`}>
           {d.dayNumber}
         </span>
-        {live && status === 'not_submitted' ? (
-          <LiveBadge />
-        ) : (
-          !quiet && (
-            <span className={`size-2 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-          )
-        )}
+        {live && status === 'not_submitted' && <LiveBadge />}
       </div>
       <div className="mt-1 min-w-0">
         {d.income !== 0 && (
@@ -193,11 +187,15 @@ function DayCell({
           </p>
         )}
         {!quiet && (
-          <p className={`truncate text-[11px] font-medium ${tone.text}`}>
-            {status === 'blocked' ? '⚠ ' : ''}
-            {CLOSING_STATUS_LABELS[status]}
-            {closing?.changedSince ? ' · changed' : ''}
-          </p>
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span
+              className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${tone.pill}`}
+            >
+              <span className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
+              <span className="truncate">{CLOSING_STATUS_LABELS[status]}</span>
+            </span>
+            {closing?.changedSince && <span className={`text-[11px] ${UI.muted}`}>changed</span>}
+          </div>
         )}
         {variance !== null && (
           <p className="truncate text-[11px] tabular-nums text-[#D94848]">

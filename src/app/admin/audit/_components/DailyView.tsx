@@ -8,7 +8,7 @@ import { type CalendarClosingStatus, CLOSING_STATUS_LABELS } from '@/lib/daily-c
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
 import { DayDrawer } from './DayDrawer';
 import { isLive, LiveBadge } from './DayParts';
-import { fmt, fmtSigned, UI } from './shared';
+import { FIN, fmt, fmtExpenses, fmtSigned, UI } from './shared';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -45,7 +45,37 @@ export function DailyView({
     <>
       <MonthSummary days={days} closings={closings} />
 
-      <div className="overflow-x-auto">
+      {/* Phones: the month stacked week by week, one full-width row per day. */}
+      <div className="space-y-4 sm:hidden">
+        {calendar.weeks.map((week) => {
+          const inMonth = week.filter((d) => d.inMonth);
+          const first = inMonth[0];
+          const last = inMonth[inMonth.length - 1];
+          if (!first || !last) return null;
+          return (
+            <section key={first.date} aria-label={weekLabel(first.date, last.date)}>
+              <h3 className={`mb-1.5 text-xs font-medium uppercase tracking-wide ${UI.muted}`}>
+                {weekLabel(first.date, last.date)}
+              </h3>
+              <div className="space-y-1.5">
+                {inMonth.map((d) => (
+                  <DayCell
+                    key={d.date}
+                    day={d}
+                    closing={closings[d.date]}
+                    today={calendar.today}
+                    isAdmin={isAdmin}
+                    onSelect={() => onSelect(d.date)}
+                    row
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      <div className="hidden overflow-x-auto sm:block">
         <div className="min-w-[640px]">
           <div className="mb-2 grid grid-cols-7 gap-1.5">
             {WEEKDAYS.map((d) => (
@@ -146,12 +176,15 @@ function DayCell({
   today,
   isAdmin,
   onSelect,
+  row,
 }: {
   day: AuditDay;
   closing: CalendarClosingDay | undefined;
   today: string;
   isAdmin: boolean;
   onSelect: () => void;
+  /** Phone layout: a full-width row (day and status left, money right) instead of a grid card. */
+  row?: boolean;
 }) {
   const status: CalendarClosingStatus = closing?.status ?? 'quiet';
   const tone = CLOSING_TONE[status];
@@ -168,42 +201,125 @@ function DayCell({
       onClick={onSelect}
       aria-haspopup="dialog"
       aria-label={`${format(parseISO(d.date), 'EEEE, MMMM d')}, Daily Closing: ${CLOSING_STATUS_LABELS[status]}${live ? ', live' : ''}`}
-      className={`flex min-h-[76px] flex-col justify-between rounded-md border bg-white p-2 text-left transition-colors hover:border-[#172B4D]/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#172B4D] dark:bg-zinc-900 dark:hover:border-zinc-500 dark:focus-visible:ring-zinc-300 ${
+      className={`flex rounded-md ${row ? 'w-full items-start justify-between gap-3 p-3' : 'min-h-[76px] flex-col justify-between p-2'} border bg-white text-left transition-colors hover:border-[#172B4D]/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#172B4D] dark:bg-zinc-900 dark:hover:border-zinc-500 dark:focus-visible:ring-zinc-300 ${
         tone.border
       } ${status === 'approved' ? 'bg-[#16A36A]/[0.04]' : status === 'needs_review' ? 'bg-[#EA7A12]/[0.05]' : ''} ${
         isToday ? 'ring-1 ring-[#172B4D]/50 dark:ring-zinc-400' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-1">
-        <span className={`text-sm font-semibold ${quiet ? UI.muted : UI.heading}`}>
-          {d.dayNumber}
-        </span>
-        {live && status === 'not_submitted' && <LiveBadge />}
+      <div className={row ? 'min-w-0' : 'contents'}>
+        <div className="flex items-center justify-between gap-1">
+          <span className={`text-sm font-semibold ${quiet ? UI.muted : UI.heading}`}>
+            {row ? format(parseISO(d.date), 'EEE d') : d.dayNumber}
+          </span>
+          {live && status === 'not_submitted' && <LiveBadge />}
+        </div>
+        {row && <DayStatusLines status={status} closing={closing} variance={variance} />}
       </div>
-      <div className="mt-1 min-w-0">
-        {d.income !== 0 && (
-          <p className={`truncate text-xs font-medium tabular-nums ${UI.heading}`}>
-            {fmt(d.income)}
-          </p>
-        )}
-        {!quiet && (
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span
-              className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${tone.pill}`}
-            >
-              <span className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-              <span className="truncate">{CLOSING_STATUS_LABELS[status]}</span>
-            </span>
-            {closing?.changedSince && <span className={`text-[11px] ${UI.muted}`}>changed</span>}
-          </div>
-        )}
-        {variance !== null && (
-          <p className="truncate text-[11px] tabular-nums text-[#D94848]">
-            Cash {fmtSigned(variance)}
-          </p>
-        )}
-      </div>
+      {row ? (
+        <div className="w-40 shrink-0">
+          <DayMoney day={d} full />
+        </div>
+      ) : (
+        <div className="mt-1 min-w-0">
+          <DayMoney day={d} />
+          <DayStatusLines status={status} closing={closing} variance={variance} />
+        </div>
+      )}
     </button>
+  );
+}
+
+/** The Daily Closing pill ("changed" beside it) and, for admins, a flagged cash variance. */
+function DayStatusLines({
+  status,
+  closing,
+  variance,
+}: {
+  status: CalendarClosingStatus;
+  closing: CalendarClosingDay | undefined;
+  variance: number | null;
+}) {
+  const tone = CLOSING_TONE[status];
+  return (
+    <>
+      {status !== 'quiet' && (
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span
+            className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${tone.pill}`}
+          >
+            <span className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
+            <span className="truncate">{CLOSING_STATUS_LABELS[status]}</span>
+          </span>
+          {closing?.changedSince && <span className={`text-[11px] ${UI.muted}`}>changed</span>}
+        </div>
+      )}
+      {variance !== null && (
+        <p className="truncate text-[11px] tabular-nums text-[#D94848]">
+          Cash {fmtSigned(variance)}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** "Dec 1 – 7", or "Dec 29 – 31" for a short last week. */
+function weekLabel(first: string, last: string): string {
+  return `${format(parseISO(first), 'MMM d')} – ${format(parseISO(last), 'd')}`;
+}
+
+/**
+ * The day's money on its calendar card: cash and GCash/bank received that day
+ * (advances for later sessions included, as that money is in the drawer or the
+ * bank), all expenses, and Total = cash + GCash/bank − expenses. ₱0 lines are
+ * hidden. Grid cards below 1280px wide are too narrow for the lines, so they show Total
+ * only; `full` (the phone rows) always shows every line.
+ */
+function DayMoney({ day: d, full }: { day: AuditDay; full?: boolean }) {
+  if (d.cash === 0 && d.nonCash === 0 && d.expenses === 0) return null;
+  const total = Math.round((d.cash + d.nonCash - d.expenses) * 100) / 100;
+  const totalText = total < 0 ? `−${fmt(-total)}` : fmt(total);
+  return (
+    <>
+      {!full && (
+        <p className={`truncate text-xs font-medium tabular-nums xl:hidden ${UI.heading}`}>
+          {totalText}
+        </p>
+      )}
+      <dl className={`text-[11px] tabular-nums ${full ? '' : 'hidden xl:block'}`}>
+        {d.cash !== 0 && <MoneyLine label="Cash" value={fmt(d.cash)} />}
+        {d.nonCash !== 0 && <MoneyLine label="GCash/Bank" value={fmt(d.nonCash)} />}
+        {d.expenses !== 0 && (
+          <MoneyLine label="Expenses" value={fmtExpenses(d.expenses)} tone={FIN.expense} />
+        )}
+        <MoneyLine label="Total" value={totalText} total />
+      </dl>
+    </>
+  );
+}
+
+function MoneyLine({
+  label,
+  value,
+  tone,
+  total,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  total?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-baseline justify-between gap-1 ${
+        total ? 'mt-0.5 border-t border-slate-200 pt-0.5 text-xs dark:border-zinc-700' : ''
+      }`}
+    >
+      <dt className={`truncate ${total ? `font-medium ${UI.heading}` : UI.muted}`}>{label}</dt>
+      <dd className={`shrink-0 ${total ? 'font-semibold' : 'font-medium'} ${tone ?? UI.heading}`}>
+        {value}
+      </dd>
+    </div>
   );
 }
 
@@ -218,7 +334,7 @@ function Legend() {
           {CLOSING_STATUS_LABELS[s]}
         </li>
       ))}
-      <li>Total is every booking payment that day (cash, GCash and others).</li>
+      <li>Cash and GCash/Bank received that day (advance payments included) − expenses = Total.</li>
     </ul>
   );
 }

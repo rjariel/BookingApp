@@ -266,7 +266,9 @@ function IncomeTable({ rows }: { rows: DailyIncome[] }) {
             <tr key={r.date} className="border-b border-zinc-100 dark:border-zinc-800">
               <td className={`${td} whitespace-nowrap`}>{dayLabel(r.date)}</td>
               <td className={`${td} text-right`}>{peso(r.gross)}</td>
-              <td className={`${td} text-right text-zinc-500`}>
+              <td
+                className={`${td} text-right ${r.expenses ? 'text-red-600 dark:text-red-400' : 'text-zinc-500'}`}
+              >
                 {r.expenses ? `−${peso(r.expenses)}` : '—'}
               </td>
               <td className={`px-3 py-2 text-right font-medium ${netClass(r.net)}`}>
@@ -279,7 +281,11 @@ function IncomeTable({ rows }: { rows: DailyIncome[] }) {
           <tr className="font-semibold">
             <td className={td}>Month total</td>
             <td className={`${td} text-right`}>{peso(total.gross)}</td>
-            <td className={`${td} text-right`}>−{peso(total.expenses)}</td>
+            <td
+              className={`${td} text-right ${total.expenses ? 'text-red-600 dark:text-red-400' : ''}`}
+            >
+              −{peso(total.expenses)}
+            </td>
             <td className={`px-3 py-2 text-right ${netClass(total.net)}`}>{peso(total.net)}</td>
           </tr>
         </tfoot>
@@ -353,7 +359,7 @@ function IncomeCalendar({
             {r.expenses > 0 && (
               <div className="flex justify-between gap-1">
                 <dt className="text-zinc-500">Exp.</dt>
-                <dd className="text-zinc-500">−{pesoShort(r.expenses)}</dd>
+                <dd className="text-red-600 dark:text-red-400">−{pesoShort(r.expenses)}</dd>
               </div>
             )}
             <div className="flex justify-between gap-1 font-semibold">

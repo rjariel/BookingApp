@@ -322,7 +322,11 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
           <OpeningBalanceForm currentAmount={openingBalanceRaw} currentDate={openingBalanceDate} />
         </div>
         <Stat label={`Collected${since}`} value={fmt(totalIn)} />
-        <Stat label={`Expenses${since}`} value={`−${fmt(totalExpenses)}`} />
+        <Stat
+          label={`Expenses${since}`}
+          value={`−${fmt(totalExpenses)}`}
+          tone={totalExpenses > 0 ? EXPENSE_TONE : undefined}
+        />
         <Stat label={`Withdrawn${since}`} value={`−${fmt(totalWithdrawn)}`} />
         <div className="flex flex-wrap gap-x-6 gap-y-3 sm:ml-auto sm:border-l sm:border-zinc-200 sm:pl-6 sm:dark:border-zinc-800">
           <Stat label={`Today (${today}) collected`} value={fmt(todayIn)} />
@@ -339,7 +343,11 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                 : `differs by ${bookingIncomeVariance > 0 ? '' : '−'}${fmt(Math.abs(bookingIncomeVariance))}`
             }
           />
-          <Stat label="Expenses" value={fmt(todayOut)} />
+          <Stat
+            label="Expenses"
+            value={fmt(todayOut)}
+            tone={todayOut > 0 ? EXPENSE_TONE : undefined}
+          />
           <Stat label="Net" value={fmt(todayNet)} bold />
         </div>
       </div>
@@ -385,7 +393,9 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                     <td className={`${TD} text-zinc-500`}>{row.date}</td>
                     <td className={`${TD} text-right tabular-nums`}>{fmt(row.cash)}</td>
                     <td className={`${TD} text-right tabular-nums`}>{fmt(row.total)}</td>
-                    <td className={`${TD} text-right tabular-nums text-zinc-500`}>
+                    <td
+                      className={`${TD} text-right tabular-nums ${row.expenses > 0 ? EXPENSE_TONE : 'text-zinc-500'}`}
+                    >
                       {row.expenses > 0 ? `−${fmt(row.expenses)}` : '—'}
                     </td>
                     <td className={`${TD} text-right tabular-nums`}>
@@ -409,7 +419,9 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                   <td className={TD}>Total</td>
                   <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.cash)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.total)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>
+                  <td
+                    className={`${TD} text-right tabular-nums ${rangeDayTotals.expenses > 0 ? EXPENSE_TONE : ''}`}
+                  >
                     {rangeDayTotals.expenses > 0 ? `−${fmt(rangeDayTotals.expenses)}` : '—'}
                   </td>
                   <td className={`${TD} text-right tabular-nums`}>
@@ -1033,22 +1045,28 @@ function EditStatus({ status }: { status: EntryEditStatus | null }) {
 }
 
 // ── Micro-components ───────────────────────────────────────────────────
+/** Expense figures are always red (Rey's rule). */
+const EXPENSE_TONE = 'text-red-600 dark:text-red-400';
+
 function Stat({
   label,
   value,
   bold,
   note,
+  tone,
 }: {
   label: ReactNode;
   value: string;
   bold?: boolean;
   note?: string;
+  /** Colour class; overrides the default. */
+  tone?: string;
 }) {
   return (
     <div>
       <p className="mb-0.5 flex items-center gap-1 text-xs text-zinc-500">{label}</p>
       <p
-        className={`text-sm tabular-nums ${bold ? 'font-semibold text-zinc-900 dark:text-zinc-100' : 'text-zinc-700 dark:text-zinc-300'}`}
+        className={`text-sm tabular-nums ${bold ? 'font-semibold' : ''} ${tone ?? (bold ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-700 dark:text-zinc-300')}`}
       >
         {value}
       </p>

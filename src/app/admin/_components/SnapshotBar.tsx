@@ -129,6 +129,7 @@ export default async function SnapshotBar({ isAdmin }: { isAdmin: boolean }) {
               label="Expenses"
               value={fmt(snap.totalExpenses)}
               detail={snap.totalExpenses > 0 ? undefined : 'none yet'}
+              tone={snap.totalExpenses > 0 ? 'negative' : undefined}
             />
             <Row
               label="Cash flow"

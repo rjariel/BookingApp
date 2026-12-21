@@ -186,7 +186,11 @@ export function PeriodSummary({
       <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
         {showNet && <SummaryStat label="Net sales" value={fmt(summary.net)} bold large />}
         <SummaryStat label="Income" value={fmt(summary.income)} bold={!showNet} large={!showNet} />
-        <SummaryStat label="Expenses" value={fmtExpenses(summary.expenses)} />
+        <SummaryStat
+          label="Expenses"
+          value={fmtExpenses(summary.expenses)}
+          tone={summary.expenses ? FIN.expense : undefined}
+        />
         <SummaryStat label="Last EOD" value={fmtLastEod(summary)} />
         <div>
           <p className="text-xs text-zinc-500 mb-0.5">EOD vs expected</p>

@@ -8,7 +8,7 @@ import { type CalendarClosingStatus, CLOSING_STATUS_LABELS } from '@/lib/daily-c
 import type { AuditDay, MonthlyAuditCalendar } from '@/lib/services/reports';
 import { DayDrawer } from './DayDrawer';
 import { isLive, LiveBadge } from './DayParts';
-import { fmt, fmtSigned, UI } from './shared';
+import { FIN, fmt, fmtExpenses, fmtSigned, UI } from './shared';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -181,12 +181,7 @@ function DayCell({
         {live && status === 'not_submitted' && <LiveBadge />}
       </div>
       <div className="mt-1 min-w-0">
-        {d.income !== 0 && (
-          <p className={`truncate text-xs font-medium tabular-nums ${UI.heading}`}>
-            <span className={`mr-1 text-[11px] font-normal ${UI.muted}`}>Total</span>
-            {fmt(d.income)}
-          </p>
-        )}
+        <DayMoney day={d} />
         {!quiet && (
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span
@@ -208,6 +203,58 @@ function DayCell({
   );
 }
 
+/**
+ * The day's money on its calendar card: cash and GCash/bank received that day
+ * (advances for later sessions included, as that money is in the drawer or the
+ * bank), all expenses, and Total = cash + GCash/bank − expenses. ₱0 lines are
+ * hidden. Cards below 1280px wide are too narrow for the lines, so they show Total only.
+ */
+function DayMoney({ day: d }: { day: AuditDay }) {
+  if (d.cash === 0 && d.nonCash === 0 && d.expenses === 0) return null;
+  const total = Math.round((d.cash + d.nonCash - d.expenses) * 100) / 100;
+  const totalText = total < 0 ? `−${fmt(-total)}` : fmt(total);
+  return (
+    <>
+      <p className={`truncate text-xs font-medium tabular-nums xl:hidden ${UI.heading}`}>
+        {totalText}
+      </p>
+      <dl className="hidden text-[11px] tabular-nums xl:block">
+        {d.cash !== 0 && <MoneyLine label="Cash" value={fmt(d.cash)} />}
+        {d.nonCash !== 0 && <MoneyLine label="GCash/Bank" value={fmt(d.nonCash)} />}
+        {d.expenses !== 0 && (
+          <MoneyLine label="Expenses" value={fmtExpenses(d.expenses)} tone={FIN.expense} />
+        )}
+        <MoneyLine label="Total" value={totalText} total />
+      </dl>
+    </>
+  );
+}
+
+function MoneyLine({
+  label,
+  value,
+  tone,
+  total,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  total?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-baseline justify-between gap-1 ${
+        total ? 'mt-0.5 border-t border-slate-200 pt-0.5 text-xs dark:border-zinc-700' : ''
+      }`}
+    >
+      <dt className={`truncate ${total ? `font-medium ${UI.heading}` : UI.muted}`}>{label}</dt>
+      <dd className={`shrink-0 ${total ? 'font-semibold' : 'font-medium'} ${tone ?? UI.heading}`}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 function Legend() {
   const shown: CalendarClosingStatus[] = ['approved', 'needs_review', 'not_submitted', 'blocked'];
   return (
@@ -219,7 +266,7 @@ function Legend() {
           {CLOSING_STATUS_LABELS[s]}
         </li>
       ))}
-      <li>Total is every booking payment that day (cash, GCash and others).</li>
+      <li>Cash and GCash/Bank received that day (advance payments included) − expenses = Total.</li>
     </ul>
   );
 }

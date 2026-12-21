@@ -110,7 +110,12 @@ export function ReportsClient() {
           {/* Summary Cards */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <Card label="Income" value={`₱${report.income.toFixed(2)}`} />
-            <Card label="Expenses & Salaries" value={`₱${report.expenses.toFixed(2)}`} secondary />
+            <Card
+              label="Expenses & Salaries"
+              value={`₱${report.expenses.toFixed(2)}`}
+              secondary
+              expense={report.expenses > 0}
+            />
             <Card label="Net Profit" value={`₱${report.netProfit.toFixed(2)}`} />
             <Card
               label="Forecasted (EOD)"
@@ -215,10 +220,13 @@ function Card({
   label,
   value,
   secondary = false,
+  expense = false,
 }: {
   label: string;
   value: string;
   secondary?: boolean;
+  /** Expense figures are shown in red. */
+  expense?: boolean;
 }) {
   return (
     <div
@@ -227,7 +235,11 @@ function Card({
       }`}
     >
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{value}</p>
+      <p
+        className={`mt-1 text-2xl font-semibold ${expense ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-zinc-100'}`}
+      >
+        {value}
+      </p>
     </div>
   );
 }

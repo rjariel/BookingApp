@@ -1,7 +1,7 @@
 'use client';
 
 import type { AuditMonthSummary, MonthCash } from '@/lib/services/reports';
-import { AccountedBadge, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from './shared';
+import { AccountedBadge, FIN, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from './shared';
 
 /** Last 12 months, current first. Clicking a month opens it in the daily calendar. */
 export function MonthlyView({
@@ -59,7 +59,9 @@ export function MonthlyView({
                 <OpeningCashCell cash={m.cash} />
               </td>
               <td className={td}>{fmt(m.summary.income)}</td>
-              <td className={td}>{fmtExpenses(m.summary.expenses)}</td>
+              <td className={`${td} ${m.summary.expenses ? FIN.expense : ''}`}>
+                {fmtExpenses(m.summary.expenses)}
+              </td>
               {showNet && (
                 <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
                   {fmt(m.summary.net)}
@@ -78,7 +80,9 @@ export function MonthlyView({
             <td className={`${td} font-semibold`}>Last 12 months</td>
             <td className={td} />
             <td className={td}>{fmt(year.income)}</td>
-            <td className={td}>{fmtExpenses(year.expenses)}</td>
+            <td className={`${td} ${year.expenses ? FIN.expense : ''}`}>
+              {fmtExpenses(year.expenses)}
+            </td>
             {showNet && (
               <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
                 {fmt(year.net)}

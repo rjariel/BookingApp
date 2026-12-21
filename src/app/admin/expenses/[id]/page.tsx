@@ -166,7 +166,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
 
       <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
         <Row label="Type" value={row.typeName ?? '—'} />
-        <Row label="Amount" value={fmtMoney(row.amount)} />
+        <Row label="Amount" value={fmtMoney(row.amount)} tone="text-red-600 dark:text-red-400" />
         <Row label="Date" value={row.spentOn} />
         <Row label="Payment method" value={row.modeName ?? '—'} />
         <Row label="Description" value={row.description ?? '—'} />
@@ -183,11 +183,13 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
     <div className="flex items-start justify-between px-4 py-3">
       <span className="text-sm text-zinc-500">{label}</span>
-      <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200 text-right max-w-[60%]">
+      <span
+        className={`text-sm font-medium text-right max-w-[60%] ${tone ?? 'text-zinc-800 dark:text-zinc-200'}`}
+      >
         {value}
       </span>
     </div>

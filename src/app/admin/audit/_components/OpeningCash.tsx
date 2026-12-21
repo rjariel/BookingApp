@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react';
 import { OPENING_CASH_START_MONTH, type OpeningCheck } from '@/lib/audit';
 import type { MonthCash } from '@/lib/services/reports';
 import { setMonthlyOpeningCash } from '../actions';
-import { fmt } from './shared';
+import { FIN, fmt } from './shared';
 
 /**
  * The month's opening cash: the physical cash counted in the studio on the
@@ -177,7 +177,11 @@ export function OpeningCash({
           <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
             <FlowRow label="Opening cash" value={opening.amount} />
             <FlowRow label="+ Cash payments (bookings)" value={cash.flows.cashIn} />
-            <FlowRow label="− Expenses paid in cash" value={-cash.flows.cashExpenses} />
+            <FlowRow
+              label="− Expenses paid in cash"
+              value={-cash.flows.cashExpenses}
+              tone={cash.flows.cashExpenses ? FIN.expense : undefined}
+            />
             <FlowRow label="− Cash withdrawals" value={-cash.flows.withdrawals} />
             {cash.flows.advancesOut > 0 && (
               <FlowRow label="− Staff cash advances" value={-cash.flows.advancesOut} />
@@ -205,11 +209,11 @@ export function OpeningCash({
   );
 }
 
-function FlowRow({ label, value }: { label: string; value: number }) {
+function FlowRow({ label, value, tone }: { label: string; value: number; tone?: string }) {
   return (
     <>
       <dt className="text-zinc-600 dark:text-zinc-400">{label}</dt>
-      <dd className="text-right text-zinc-800 dark:text-zinc-200">{fmt(value)}</dd>
+      <dd className={`text-right ${tone ?? 'text-zinc-800 dark:text-zinc-200'}`}>{fmt(value)}</dd>
     </>
   );
 }

@@ -654,6 +654,7 @@ function Summary({
             detail={
               s.totals.expenses > 0 ? `${peso(s.totals.cashExpenses)} from the drawer` : undefined
             }
+            tone={s.totals.expenses > 0 ? 'text-red-600 dark:text-red-400' : undefined}
           />
           <Row
             label="Withdrawals"

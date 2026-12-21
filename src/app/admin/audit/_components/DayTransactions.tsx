@@ -6,9 +6,6 @@ import type { ReactNode } from 'react';
 import type { AuditDay } from '@/lib/services/reports';
 import { FIN, fmt, UI } from './shared';
 
-/** Expense types paid to staff (salary, wages…): amber, not red. */
-const STAFF_PAY = /salar|wage|payroll|staff|allowance/i;
-
 interface Tx {
   key: string;
   title: ReactNode;
@@ -63,7 +60,7 @@ export function DayTransactions({ day: d }: { day: AuditDay }) {
       category: e.type,
       method: e.fromDrawer ? (e.mode ?? 'Cash') : (e.mode ?? 'Not cash'),
       amount: -e.amount,
-      tone: STAFF_PAY.test(e.type) ? FIN.salary : FIN.expense,
+      tone: FIN.expense,
     });
   });
 

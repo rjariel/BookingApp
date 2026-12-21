@@ -129,7 +129,7 @@ export function DailyView({
 }
 
 const SUMMARY: { status: CalendarClosingStatus; label: string }[] = [
-  { status: 'approved', label: 'Approved' },
+  { status: 'approved', label: 'Cleared' },
   { status: 'needs_review', label: 'Needs admin review' },
   { status: 'not_submitted', label: 'Not submitted' },
   { status: 'blocked', label: 'Blocked' },

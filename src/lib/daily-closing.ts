@@ -731,7 +731,7 @@ export function recheckDecision(
 
 /** Labels for the closing statuses, shared by Finance and the Audit calendar. */
 export const CLOSING_STATUS_LABELS: Record<CalendarClosingStatus, string> = {
-  approved: 'Approved',
+  approved: 'Cleared',
   needs_review: 'Needs admin review',
   rejected: 'Sent back',
   blocked: 'Blocked',

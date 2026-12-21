@@ -239,7 +239,7 @@ function ClosingBody({
               {c.submitNote && <> · “{c.submitNote}”</>}
             </div>
             {c.status === 'approved' && c.autoApproved && (
-              <div>Approved automatically: every check passed.</div>
+              <div>Cleared automatically: every check passed.</div>
             )}
             {c.reviewedAt && (
               <div>
@@ -370,7 +370,7 @@ const HISTORY_LABEL: Record<string, string> = {
   closing_submitted: 'Submitted',
   closing_resubmitted: 'Submitted again',
   closing_rechecked: 'Checked again with current records',
-  closing_auto_approved: 'Approved automatically',
+  closing_auto_approved: 'Cleared automatically',
   closing_approved: 'Approved by admin',
   closing_rejected: 'Sent back to staff',
 };
@@ -398,7 +398,7 @@ function LiveStatus({ view: v, onChanged }: { view: ClosingView; onChanged: () =
       }
       setDone(
         r.data.status === 'approved'
-          ? 'Submitted and approved automatically.'
+          ? 'Submitted and cleared automatically.'
           : 'Submitted. It now waits for an admin to review.',
       );
       onChanged();
@@ -429,7 +429,7 @@ function LiveStatus({ view: v, onChanged }: { view: ClosingView; onChanged: () =
       </h3>
       <p className={`mt-0.5 text-sm ${MUTED}`}>
         {v.outcome === 'clear'
-          ? 'Submit and it’s approved automatically.'
+          ? 'Submit and it’s cleared automatically.'
           : v.outcome === 'review'
             ? 'Nothing blocks you. These go to an admin with your closing:'
             : 'Fix these first:'}

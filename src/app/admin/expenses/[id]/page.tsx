@@ -15,6 +15,7 @@ import { normalizeAmount } from '@/lib/cash-edits';
 import { requireModule } from '@/lib/permissions';
 import { fmtPhDateTime, phDateStr } from '@/lib/timezone';
 import EditEntryDialog from '../../cashflow/_components/EditEntryDialog';
+import DeleteExpenseDrawer from '../_components/DeleteExpenseDrawer';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -109,27 +110,43 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
 
       <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Expense detail</h1>
-        {canEdit && (
-          <EditEntryDialog
-            direct={isAdmin}
-            kind="expense"
-            id={row.id}
-            values={{
-              date: row.spentOn,
-              amount: normalizeAmount(row.amount),
-              expenseTypeId: row.expenseTypeId,
-              paymentModeId: row.paymentModeId,
-              description: row.description,
-            }}
-            pending={
-              pending && latestRequest?.requestedBy === viewerId ? latestRequest.newValues : null
-            }
-            maxDate={phDateStr()}
-            options={{ expenseTypes: typeOptions, paymentModes: modes }}
-            categoryLocked={row.isInventoryPurchase ?? false}
-            triggerLabel="Edit"
-          />
-        )}
+        <div className="flex items-center gap-4">
+          {canEdit && (
+            <EditEntryDialog
+              direct={isAdmin}
+              kind="expense"
+              id={row.id}
+              values={{
+                date: row.spentOn,
+                amount: normalizeAmount(row.amount),
+                expenseTypeId: row.expenseTypeId,
+                paymentModeId: row.paymentModeId,
+                description: row.description,
+              }}
+              pending={
+                pending && latestRequest?.requestedBy === viewerId ? latestRequest.newValues : null
+              }
+              maxDate={phDateStr()}
+              options={{ expenseTypes: typeOptions, paymentModes: modes }}
+              categoryLocked={row.isInventoryPurchase ?? false}
+              triggerLabel="Edit"
+            />
+          )}
+          {isAdmin && !row.isInventoryPurchase && (
+            <DeleteExpenseDrawer
+              id={row.id}
+              summary={[
+                row.typeName ?? 'Expense',
+                fmtMoney(row.amount),
+                row.modeName,
+                row.spentOn,
+                row.description,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+          )}
+        </div>
       </div>
 
       {pending && (

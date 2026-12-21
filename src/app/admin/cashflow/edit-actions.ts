@@ -475,3 +475,71 @@ export async function reviewCashEdit(formData: FormData): Promise<ActionResult> 
   revalidate(request.entityType === 'booking_payment' ? request.entityId : undefined);
   return { ok: true, data: undefined };
 }
+
+// ── Admin: delete an expense ───────────────────────────────────────────
+// For an entry that should never have been saved (e.g. a form sent twice).
+// Admins only, with a required note. The row is removed; the activity log
+// keeps a full copy (`admin_delete`, oldValues + note). Waiting change
+// requests for it are closed as superseded, and waiting Daily Closings are
+// checked again. Inventory purchases can't be deleted: their stock was added.
+const deleteSchema = z.object({
+  id: z.string().uuid('Invalid expense.'),
+  note: z
+    .string()
+    .trim()
+    .min(3, 'Add a note: why is this expense being deleted?')
+    .max(500, 'Note is too long.'),
+});
+
+export async function deleteExpense(formData: FormData): Promise<ActionResult> {
+  const parsed = deleteSchema.safeParse({ id: formData.get('id'), note: formData.get('note') });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input.' };
+  }
+  const { id, note } = parsed.data;
+
+  const actorId = await requireModule('expenses');
+  if ((await auth())?.user?.role !== 'admin') {
+    return { ok: false, error: 'Only an admin can delete an expense.' };
+  }
+
+  const result = await db.transaction(async (tx) => {
+    // Same lock as edits and approvals of this entry, so they can't overlap.
+    await lockKey(tx, `edit:expense:${id}`);
+    const entry = await loadEntry(tx, 'expense', id);
+    if (!entry) return null;
+    if (entry.isInventoryPurchase) return { refused: true as const };
+    const closed = await tx
+      .update(cashEditRequests)
+      .set({ status: 'superseded' })
+      .where(pendingFor('expense', id))
+      .returning({ id: cashEditRequests.id });
+    await tx.delete(expenses).where(eq(expenses.id, id));
+    return { entry, closedRequests: closed.map((r) => r.id) };
+  });
+
+  if (!result) return { ok: false, error: 'That expense was already deleted.' };
+  if ('refused' in result) {
+    return {
+      ok: false,
+      error: "An inventory purchase can't be deleted: its stock was already added.",
+    };
+  }
+
+  await logActivity({
+    actorId,
+    action: 'admin_delete',
+    entityType: 'expense',
+    entityId: id,
+    summary: {
+      date: result.entry.date,
+      oldValues: result.entry.values,
+      recordedBy: result.entry.ownerId,
+      closedRequests: result.closedRequests,
+      reason: note,
+    },
+  });
+  await recheckWaitingClosings(actorId);
+  revalidate();
+  return { ok: true, data: undefined };
+}

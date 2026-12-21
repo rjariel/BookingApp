@@ -146,16 +146,6 @@ export function DayDrawer({
         <Money day={d} isAdmin={isAdmin} />
 
         {past && (
-          <Details title={isAdmin ? 'How expected cash is worked out' : 'Cash movements'}>
-            <Reconciliation day={d} isAdmin={isAdmin} />
-          </Details>
-        )}
-
-        {closing?.history && (
-          <Details title={`Review history (${closing.historyCount})`}>{closing.history}</Details>
-        )}
-
-        {past && (
           // Open while the day still needs its count, so the form is in view.
           <Details title="End-of-day count & cash income" open={d.reported === null}>
             <div className="space-y-4">
@@ -198,6 +188,16 @@ export function DayDrawer({
               Collected more than the booking total (e.g. a tip). Open the booking for the reason.
             </p>
           </Card>
+        )}
+
+        {past && (
+          <Details title={isAdmin ? 'How expected cash is worked out' : 'Cash movements'}>
+            <Reconciliation day={d} isAdmin={isAdmin} />
+          </Details>
+        )}
+
+        {closing?.history && (
+          <Details title={`Review history (${closing.historyCount})`}>{closing.history}</Details>
         )}
       </div>
     </div>

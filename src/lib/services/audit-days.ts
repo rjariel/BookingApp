@@ -7,6 +7,7 @@ import {
   cashIncome,
   cashReports,
   cashWithdrawals,
+  dailyDuty,
   expenses,
   expenseTypes,
   monthlyOpeningCash,
@@ -115,6 +116,7 @@ export async function loadAuditDays(
     advanceRows,
     openings,
     incomeRows,
+    dutyRows,
   ] = await Promise.all([
     loadDailySales(start, endExclusive),
     loadDailyPayments(flowStart, endExclusive),
@@ -163,6 +165,12 @@ export async function loadAuditDays(
       .select({ date: cashIncome.date, amount: cashIncome.amount })
       .from(cashIncome)
       .where(and(gte(cashIncome.date, start), lt(cashIncome.date, endExclusive))),
+    db
+      .select({ date: dailyDuty.date, name: users.name, email: users.email })
+      .from(dailyDuty)
+      .innerJoin(users, eq(dailyDuty.userId, users.id))
+      .where(and(gte(dailyDuty.date, start), lt(dailyDuty.date, endExclusive)))
+      .orderBy(dailyDuty.createdAt),
   ]);
 
   const add = (map: Map<string, number>, date: string, amount: number) =>
@@ -177,6 +185,13 @@ export async function loadAuditDays(
   const dailyReported = new Map<string, number>();
   const dailyCashIncome = new Map<string, number>();
   const dailyOverpayments = new Map<string, AuditOverpayment[]>();
+  const dailyOnDuty = new Map<string, string[]>();
+
+  for (const row of dutyRows) {
+    const names = dailyOnDuty.get(row.date) ?? [];
+    names.push(row.name ?? row.email);
+    dailyOnDuty.set(row.date, names);
+  }
 
   for (const o of overpayments) {
     const list = dailyOverpayments.get(o.date) ?? [];
@@ -285,6 +300,7 @@ export async function loadAuditDays(
       cashIncomeRecorded: round2(dailyCashIncome.get(date) ?? 0),
       eodEdit: dailyEodEdit.get(date) ?? null,
       eodFilings: dailyEodFilings.get(date) ?? [],
+      onDuty: dailyOnDuty.get(date) ?? [],
       variance: reported === null || expected === null ? null : round2(reported - expected),
     });
   });

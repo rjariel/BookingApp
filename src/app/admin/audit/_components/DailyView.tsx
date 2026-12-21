@@ -278,7 +278,7 @@ function weekLabel(first: string, last: string): string {
 function DayMoney({ day: d, full }: { day: AuditDay; full?: boolean }) {
   if (d.cash === 0 && d.nonCash === 0 && d.expenses === 0) return null;
   const total = Math.round((d.cash + d.nonCash - d.expenses) * 100) / 100;
-  const totalText = total < 0 ? `−${fmt(-total)}` : fmt(total);
+  const totalText = fmt(total);
   return (
     <>
       {!full && (

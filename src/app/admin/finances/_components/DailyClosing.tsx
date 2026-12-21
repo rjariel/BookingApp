@@ -146,20 +146,37 @@ function Row({
   );
 }
 
+/**
+ * The Daily Closing split into pieces, for a page that lays them out itself
+ * (the Audit day drawer). `meta`, `actions` and `history` are null when empty.
+ */
+export type ClosingParts = {
+  status: CalendarClosingStatus;
+  /** Submitted by …, cleared automatically / approved / sent back by …. */
+  meta: ReactNode;
+  /** What needs doing: submit, changes since submitting, failed checks, the admin review. */
+  actions: ReactNode;
+  history: ReactNode;
+  historyCount: number;
+};
+
 /** Loads and shows one day's Daily Closing. Used in Finance and in the Audit day drawer. */
 export function DailyClosing({
   date,
   onChanged,
   showSettings = false,
-  compact = false,
+  children,
 }: {
   date: string;
   /** Called after a submit or review, e.g. to refresh the Audit calendar. */
   onChanged?: () => void;
   /** Admin tolerance setting (Finance tab only). */
   showSettings?: boolean;
-  /** Inside the Audit drawer, which already shows the day's money: skip those cards. */
-  compact?: boolean;
+  /**
+   * Lay the closing out yourself (Audit drawer): called with its parts, or with
+   * null and a message while it loads or if it can't.
+   */
+  children?: (parts: ClosingParts | null, message: string | null) => ReactNode;
 }) {
   const [view, setView] = useState<ClosingView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -187,15 +204,19 @@ export function DailyClosing({
   }, [onChanged]);
 
   if (error) {
+    if (children) return children(null, error);
     return (
       <p role="alert" className="text-sm text-red-600 dark:text-red-400">
         {error}
       </p>
     );
   }
-  if (!view || view.date !== date) return <p className={`text-sm ${MUTED}`}>Checking the day…</p>;
+  if (!view || view.date !== date) {
+    if (children) return children(null, 'Checking the day…');
+    return <p className={`text-sm ${MUTED}`}>Checking the day…</p>;
+  }
   return (
-    <ClosingBody view={view} onChanged={changed} showSettings={showSettings} compact={compact} />
+    <ClosingBody view={view} onChanged={changed} showSettings={showSettings} render={children} />
   );
 }
 
@@ -203,12 +224,12 @@ function ClosingBody({
   view: v,
   onChanged,
   showSettings,
-  compact,
+  render,
 }: {
   view: ClosingView;
   onChanged: () => void;
   showSettings: boolean;
-  compact: boolean;
+  render?: (parts: ClosingParts, message: null) => ReactNode;
 }) {
   const c = v.closing;
   const status: CalendarClosingStatus = c
@@ -219,6 +240,52 @@ function ClosingBody({
       : 'not_submitted';
   // A submitted closing shows what was submitted; otherwise the live figures.
   const shown = c && c.status !== 'rejected' ? c.snapshot : v.live;
+
+  if (render) {
+    const failed =
+      c && c.status !== 'rejected' ? c.snapshot.issues.filter((i) => i.level !== 'info') : [];
+    const actions = (
+      <>
+        {(!c || c.status === 'rejected') && <LiveStatus view={v} onChanged={onChanged} />}
+        {c && c.changes.length > 0 && (
+          <ChangedSince closing={c} isAdmin={v.isAdmin} onChanged={onChanged} />
+        )}
+        {failed.length > 0 && (
+          <IssueList
+            issues={failed}
+            title={c?.snapshot.recheckedAt ? 'Checks after correction' : 'Checks at submission'}
+          />
+        )}
+        {c && c.status === 'needs_review' && v.isAdmin && (
+          <ReviewForm
+            closingId={c.id}
+            own={c.own}
+            issues={c.snapshot.issues}
+            onChanged={onChanged}
+          />
+        )}
+        {c && c.status === 'needs_review' && !v.isAdmin && (
+          <p className={`text-sm ${MUTED}`}>Submitted. An admin will review it.</p>
+        )}
+      </>
+    );
+    const hasActions =
+      !c ||
+      c.status === 'rejected' ||
+      c.changes.length > 0 ||
+      failed.length > 0 ||
+      c.status === 'needs_review';
+    return render(
+      {
+        status,
+        meta: c ? <ClosingMeta closing={c} /> : null,
+        actions: hasActions ? actions : null,
+        history: v.history.length > 0 ? <HistoryList history={v.history} /> : null,
+        historyCount: v.history.length,
+      },
+      null,
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -233,52 +300,21 @@ function ClosingBody({
           <ClosingPill status={status} />
         </div>
         {c && (
-          <dl className={`mt-3 space-y-0.5 text-xs ${MUTED}`}>
-            <div>
-              Submitted by <span className={H}>{c.submittedBy ?? '—'}</span> · {when(c.submittedAt)}
-              {c.submitNote && <> · “{c.submitNote}”</>}
-            </div>
-            {c.status === 'approved' && c.autoApproved && (
-              <div>Cleared automatically: every check passed.</div>
-            )}
-            {c.reviewedAt && (
-              <div>
-                {c.status === 'approved' ? 'Approved' : 'Sent back'} by{' '}
-                <span className={H}>{c.reviewedBy ?? '—'}</span> · {when(c.reviewedAt)}
-                {c.reviewNote && <> · “{c.reviewNote}”</>}
-              </div>
-            )}
-          </dl>
+          <div className="mt-3">
+            <ClosingMeta closing={c} />
+          </div>
         )}
       </Card>
 
       {(!c || c.status === 'rejected') && <LiveStatus view={v} onChanged={onChanged} />}
 
       {c && c.changes.length > 0 && (
-        <Card title="Changed since it was submitted">
-          <p className={`mb-2 text-xs ${MUTED}`}>
-            Records for this day changed after the figures below were saved (a later edit or a late
-            entry).
-          </p>
-          <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
-            {c.changes.map((ch) => (
-              <Row
-                key={ch.label}
-                label={ch.label}
-                value={`${ch.from === null ? '—' : peso(ch.from)} → ${ch.to === null ? '—' : peso(ch.to)}`}
-              />
-            ))}
-          </dl>
-          {v.isAdmin && c.status === 'needs_review' && (
-            <RecheckButton own={c.own} onChanged={onChanged} />
-          )}
-        </Card>
+        <ChangedSince closing={c} isAdmin={v.isAdmin} onChanged={onChanged} />
       )}
 
       <Summary
         snap={shown}
         isAdmin={v.isAdmin}
-        compact={compact}
         heading={
           c && c.status !== 'rejected'
             ? c.snapshot.recheckedAt
@@ -304,30 +340,92 @@ function ClosingBody({
 
       {v.history.length > 0 && (
         <Card title="Review history">
-          <ol className="space-y-1 text-xs">
-            {v.history.map((h) => (
-              <li key={`${h.at}-${h.action}`} className={MUTED}>
-                <span className={H}>{HISTORY_LABEL[h.action] ?? h.action}</span> ·{' '}
-                {h.actor ?? 'System'} · {when(h.at)}
-                {h.note && <> · “{h.note}”</>}
-                {h.changes.length > 0 && (
-                  <span className="block">
-                    {h.changes
-                      .map(
-                        (ch) =>
-                          `${ch.label} ${ch.from === null ? '—' : peso(ch.from)} → ${ch.to === null ? '—' : peso(ch.to)}`,
-                      )
-                      .join(' · ')}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
+          <HistoryList history={v.history} />
         </Card>
       )}
 
       {showSettings && v.isAdmin && <ToleranceSetting value={v.tolerance} onChanged={onChanged} />}
     </div>
+  );
+}
+
+type Closing = NonNullable<ClosingView['closing']>;
+
+/** Who submitted the closing and how it was decided. */
+function ClosingMeta({ closing: c }: { closing: Closing }) {
+  return (
+    <dl className={`space-y-0.5 text-xs ${MUTED}`}>
+      <div>
+        Submitted by <span className={H}>{c.submittedBy ?? '—'}</span> · {when(c.submittedAt)}
+        {c.submitNote && <> · “{c.submitNote}”</>}
+      </div>
+      {c.status === 'approved' && c.autoApproved && (
+        <div>Cleared automatically: every check passed.</div>
+      )}
+      {c.reviewedAt && (
+        <div>
+          {c.status === 'approved' ? 'Approved' : 'Sent back'} by{' '}
+          <span className={H}>{c.reviewedBy ?? '—'}</span> · {when(c.reviewedAt)}
+          {c.reviewNote && <> · “{c.reviewNote}”</>}
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/** Records that changed after the closing was submitted; admins can recheck a waiting one. */
+function ChangedSince({
+  closing: c,
+  isAdmin,
+  onChanged,
+}: {
+  closing: Closing;
+  isAdmin: boolean;
+  onChanged: () => void;
+}) {
+  return (
+    <Card title="Changed since it was submitted">
+      <p className={`mb-2 text-xs ${MUTED}`}>
+        Records for this day changed after the figures below were saved (a later edit or a late
+        entry).
+      </p>
+      <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
+        {c.changes.map((ch) => (
+          <Row
+            key={ch.label}
+            label={ch.label}
+            value={`${ch.from === null ? '—' : peso(ch.from)} → ${ch.to === null ? '—' : peso(ch.to)}`}
+          />
+        ))}
+      </dl>
+      {isAdmin && c.status === 'needs_review' && (
+        <RecheckButton own={c.own} onChanged={onChanged} />
+      )}
+    </Card>
+  );
+}
+
+function HistoryList({ history }: { history: ClosingView['history'] }) {
+  return (
+    <ol className="space-y-1 text-xs">
+      {history.map((h) => (
+        <li key={`${h.at}-${h.action}`} className={MUTED}>
+          <span className={H}>{HISTORY_LABEL[h.action] ?? h.action}</span> · {h.actor ?? 'System'} ·{' '}
+          {when(h.at)}
+          {h.note && <> · “{h.note}”</>}
+          {h.changes.length > 0 && (
+            <span className="block">
+              {h.changes
+                .map(
+                  (ch) =>
+                    `${ch.label} ${ch.from === null ? '—' : peso(ch.from)} → ${ch.to === null ? '—' : peso(ch.to)}`,
+                )
+                .join(' · ')}
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -525,12 +623,10 @@ function Summary({
   snap: s,
   isAdmin,
   heading,
-  compact = false,
 }: {
   snap: ClosingSnapshot;
   isAdmin: boolean;
   heading: string;
-  compact?: boolean;
 }) {
   const statuses = Object.entries(s.counts.sessionsByStatus)
     .map(([k, n]) => `${n} ${k.replace('_', '-')}`)
@@ -538,48 +634,42 @@ function Summary({
   const expected = s.expected?.expectedCash ?? null;
   return (
     <>
-      {!compact && (
-        <Card title={`Bookings & payments · ${heading}`}>
-          <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
-            <Row label="Sales (Total paid)" value={peso(s.totals.sales)} />
+      <Card title={`Bookings & payments · ${heading}`}>
+        <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
+          <Row label="Sales (Total paid)" value={peso(s.totals.sales)} />
+          <Row
+            label="Money received"
+            value={peso(s.totals.received)}
+            detail={`${s.counts.bookingsPaid} booking${s.counts.bookingsPaid === 1 ? '' : 's'} paid`}
+          />
+          <Row label="Sessions" value={String(s.counts.sessions)} detail={statuses || undefined} />
+          <Row
+            label="Cash In logged"
+            value={peso(s.totals.cashIn)}
+            detail={`${s.counts.cashIn} entr${s.counts.cashIn === 1 ? 'y' : 'ies'}`}
+          />
+          <Row
+            label="Expenses"
+            value={s.totals.expenses > 0 ? `−${peso(s.totals.expenses)}` : peso(0)}
+            detail={
+              s.totals.expenses > 0 ? `${peso(s.totals.cashExpenses)} from the drawer` : undefined
+            }
+          />
+          <Row
+            label="Withdrawals"
+            value={s.totals.withdrawals > 0 ? `−${peso(s.totals.withdrawals)}` : peso(0)}
+          />
+          {(s.totals.advancesOut > 0 || s.totals.repayments > 0) && (
             <Row
-              label="Money received"
-              value={peso(s.totals.received)}
-              detail={`${s.counts.bookingsPaid} booking${s.counts.bookingsPaid === 1 ? '' : 's'} paid`}
+              label="Staff advances / repayments"
+              value={`−${peso(s.totals.advancesOut)} / +${peso(s.totals.repayments)}`}
             />
-            <Row
-              label="Sessions"
-              value={String(s.counts.sessions)}
-              detail={statuses || undefined}
-            />
-            <Row
-              label="Cash In logged"
-              value={peso(s.totals.cashIn)}
-              detail={`${s.counts.cashIn} entr${s.counts.cashIn === 1 ? 'y' : 'ies'}`}
-            />
-            <Row
-              label="Expenses"
-              value={s.totals.expenses > 0 ? `−${peso(s.totals.expenses)}` : peso(0)}
-              detail={
-                s.totals.expenses > 0 ? `${peso(s.totals.cashExpenses)} from the drawer` : undefined
-              }
-            />
-            <Row
-              label="Withdrawals"
-              value={s.totals.withdrawals > 0 ? `−${peso(s.totals.withdrawals)}` : peso(0)}
-            />
-            {(s.totals.advancesOut > 0 || s.totals.repayments > 0) && (
-              <Row
-                label="Staff advances / repayments"
-                value={`−${peso(s.totals.advancesOut)} / +${peso(s.totals.repayments)}`}
-              />
-            )}
-            {isAdmin && s.totals.net !== null && (
-              <Row label="Net sales" value={peso(s.totals.net)} detail="sales − expenses" strong />
-            )}
-          </dl>
-        </Card>
-      )}
+          )}
+          {isAdmin && s.totals.net !== null && (
+            <Row label="Net sales" value={peso(s.totals.net)} detail="sales − expenses" strong />
+          )}
+        </dl>
+      </Card>
 
       <Card title="Cash reconciliation">
         <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
@@ -638,27 +728,25 @@ function Summary({
         )}
       </Card>
 
-      {!compact && (
-        <Card
-          title="GCash / bank"
-          aside={
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
-              System-reported · not counted
-            </span>
-          }
-        >
-          <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
-            <Row label="Received by GCash / bank" value={peso(s.totals.nonCash)} strong />
-            {s.totals.nonCashByMode.map((m) => (
-              <Row key={m.mode} label={m.mode} value={peso(m.amount)} />
-            ))}
-          </dl>
-          <p className={`mt-1 text-xs ${MUTED}`}>
-            Totals from the booking payments. There’s no manual GCash/bank figure, so it isn’t
-            reconciled.
-          </p>
-        </Card>
-      )}
+      <Card
+        title="GCash / bank"
+        aside={
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+            System-reported · not counted
+          </span>
+        }
+      >
+        <dl className="divide-y divide-slate-100 dark:divide-zinc-800">
+          <Row label="Received by GCash / bank" value={peso(s.totals.nonCash)} strong />
+          {s.totals.nonCashByMode.map((m) => (
+            <Row key={m.mode} label={m.mode} value={peso(m.amount)} />
+          ))}
+        </dl>
+        <p className={`mt-1 text-xs ${MUTED}`}>
+          Totals from the booking payments. There’s no manual GCash/bank figure, so it isn’t
+          reconciled.
+        </p>
+      </Card>
     </>
   );
 }

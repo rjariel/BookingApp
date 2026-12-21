@@ -3,9 +3,12 @@
 import { format, parseISO } from 'date-fns';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { DailyClosing } from '@/app/admin/finances/_components/DailyClosing';
+import {
+  type ClosingParts,
+  ClosingPill,
+  DailyClosing,
+} from '@/app/admin/finances/_components/DailyClosing';
 import { canLeave, SIDE_DRAWER } from '@/components/side-drawer';
-import { auditDayStatus } from '@/lib/audit';
 import type { AuditDay } from '@/lib/services/reports';
 import { CashIncomeBlock, StaffEodBlock } from './DayCloseForms';
 import { BookingPaymentList, isLive, LiveBadge } from './DayParts';
@@ -18,7 +21,6 @@ import {
   fmtExpenses,
   fmtSigned,
   NON_CASH_LABEL,
-  StatusPill,
   statusClasses,
   UI,
   varianceClasses,
@@ -26,10 +28,11 @@ import {
 
 /**
  * One day's audit in a drawer that slides in from the right (full screen on
- * phones): expected vs reported cash, the day's money, how expected cash is
- * worked out, the EOD, and every transaction. Previous / Next move between the
- * month's days without closing it. Every figure comes from the month's audit
- * data (getMonthlyAuditCalendar); nothing is recalculated here. Staff never see
+ * phones). Kept short: the Daily Closing status and who was on duty, one cash
+ * check (expected / counted / variance), what needs doing, the day's money,
+ * then the details folded away. Previous / Next move between the month's days
+ * without closing it. Figures come from the month's audit data
+ * (getMonthlyAuditCalendar); the closing from getDailyClosing. Staff never see
  * expected cash, the variance or net sales.
  */
 export function DayDrawer({
@@ -93,10 +96,112 @@ export function DayDrawer({
     onSaved();
   };
 
-  const status = auditDayStatus(d, today);
-  const live = isLive(d, today);
   const past = d.date <= today;
   const titleId = `audit-day-${d.date}`;
+
+  const layout = (closing: ClosingParts | null, message: string | null) => (
+    <div className="flex h-dvh flex-col">
+      <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <NavButton label="Previous day" onClick={onPrev ? () => go(onPrev) : null}>
+              ‹
+            </NavButton>
+            <NavButton label="Next day" onClick={onNext ? () => go(onNext) : null}>
+              ›
+            </NavButton>
+          </div>
+          <button type="button" onClick={close} className={UI.secondaryButton}>
+            Close
+          </button>
+        </div>
+        <h2 id={titleId} className={`mt-2 text-lg font-semibold ${UI.heading}`}>
+          {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
+        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          {isLive(d, today) && <LiveBadge />}
+          {closing && <ClosingPill status={closing.status} />}
+          <span className={UI.muted}>
+            Staff on duty:{' '}
+            {d.onDuty.length > 0 ? (
+              <span className={`font-medium ${UI.heading}`}>{d.onDuty.join(', ')}</span>
+            ) : (
+              'no one recorded'
+            )}
+          </span>
+        </div>
+      </header>
+
+      <div
+        key={d.date}
+        onInput={() => {
+          dirty.current = true;
+        }}
+        className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
+      >
+        {past && <CashCheck day={d} isAdmin={isAdmin} closing={closing} message={message} />}
+
+        {closing?.actions}
+
+        <Money day={d} isAdmin={isAdmin} />
+
+        {past && (
+          <Details title={isAdmin ? 'How expected cash is worked out' : 'Cash movements'}>
+            <Reconciliation day={d} isAdmin={isAdmin} />
+          </Details>
+        )}
+
+        {closing?.history && (
+          <Details title={`Review history (${closing.historyCount})`}>{closing.history}</Details>
+        )}
+
+        {past && (
+          // Open while the day still needs its count, so the form is in view.
+          <Details title="End-of-day count & cash income" open={d.reported === null}>
+            <div className="space-y-4">
+              <EodSection day={d} isAdmin={isAdmin} onSaved={saved} />
+              <div className="border-t border-slate-100 pt-3 dark:border-zinc-800">
+                <CashIncomeBlock day={d} onSaved={saved} />
+              </div>
+            </div>
+          </Details>
+        )}
+
+        <Details title="Transactions">
+          <DayTransactions day={d} />
+        </Details>
+
+        {d.bookingPayments.length > 0 && (
+          <Details title={`Booking details (${d.bookingPayments.length})`}>
+            <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
+          </Details>
+        )}
+
+        {d.overpayments.length > 0 && (
+          <Card title="Overpaid bookings">
+            <ul className="divide-y divide-slate-100 text-sm dark:divide-zinc-800">
+              {d.overpayments.map((o) => (
+                <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1.5">
+                  <Link
+                    href={`/admin/bookings/${o.bookingId}`}
+                    className={`underline underline-offset-2 ${UI.heading}`}
+                  >
+                    {o.client}
+                  </Link>
+                  <span className={`font-medium ${statusClasses('missing').text}`}>
+                    +{fmt(o.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className={`mt-1 text-xs ${UI.muted}`}>
+              Collected more than the booking total (e.g. a tip). Open the booking for the reason.
+            </p>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop click is a mouse shortcut; Esc and the Close button cover the keyboard
@@ -108,160 +213,13 @@ export function DayDrawer({
       }}
       className={`${SIDE_DRAWER} backdrop:bg-slate-900/30 sm:border-slate-200 dark:sm:border-zinc-800 ${UI.page}`}
     >
-      <div className="flex h-dvh flex-col">
-        {/* Header */}
-        <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <NavButton label="Previous day" onClick={onPrev ? () => go(onPrev) : null}>
-                ‹
-              </NavButton>
-              <NavButton label="Next day" onClick={onNext ? () => go(onNext) : null}>
-                ›
-              </NavButton>
-            </div>
-            <button type="button" onClick={close} className={UI.secondaryButton}>
-              Close
-            </button>
-          </div>
-          <h2 id={titleId} className={`mt-2 text-lg font-semibold ${UI.heading}`}>
-            {format(parseISO(d.date), 'EEEE, MMMM d, yyyy')}
-          </h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {live ? <LiveBadge /> : <StatusPill status={status} />}
-            {live && (
-              <span className={`text-xs ${UI.muted}`}>
-                figures so far, final once the EOD is filed
-              </span>
-            )}
-          </div>
-        </header>
-
-        <div
-          key={d.date}
-          onInput={() => {
-            dirty.current = true;
-          }}
-          className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
-        >
-          {past && (
-            <section aria-label="Daily Closing" className="space-y-2">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-                Daily Closing
-              </h3>
-              <p className="text-sm">
-                <span className={UI.muted}>Staff on duty: </span>
-                {d.onDuty.length > 0 ? (
-                  <span className={`font-medium ${UI.heading}`}>{d.onDuty.join(', ')}</span>
-                ) : (
-                  <span className={UI.muted}>No one recorded</span>
-                )}
-              </p>
-              <DailyClosing key={d.date} date={d.date} onChanged={saved} compact />
-            </section>
-          )}
-
-          {past && <CashCheck day={d} status={status} isAdmin={isAdmin} />}
-
-          <Card title="Money in and out">
-            <dl className="divide-y divide-slate-100 text-sm dark:divide-zinc-800">
-              <Figure
-                label="Booking payments"
-                value={fmt(d.income)}
-                detail={
-                  d.fromEarlier >= 0.01 ? `incl. ${fmt(d.fromEarlier)} paid in advance` : undefined
-                }
-              />
-              {d.heldForLater >= 0.01 && (
-                <Figure
-                  label="Advance for later sessions"
-                  value={fmt(d.heldForLater)}
-                  detail="counts on the session day"
-                />
-              )}
-              <Figure
-                label="Cash received"
-                value={fmt(d.cash)}
-                detail="physical cash, goes in the drawer"
-                tone={d.cash ? FIN.income : undefined}
-              />
-              <Figure
-                label={`${NON_CASH_LABEL} received`}
-                value={fmt(d.nonCash)}
-                detail={
-                  d.nonCashByMode.length > 0
-                    ? d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')
-                    : 'not in the drawer'
-                }
-                tone={d.nonCash ? FIN.bank : undefined}
-              />
-              <Figure
-                label="Expenses"
-                value={fmtExpenses(d.expenses)}
-                detail={
-                  d.expenses > 0 ? `${fmt(d.cashExpenses)} paid in cash from the drawer` : undefined
-                }
-                tone={d.expenses ? FIN.expense : undefined}
-              />
-              {isAdmin && (
-                <Figure
-                  label="Net sales"
-                  value={fmt(d.income - d.expenses)}
-                  detail="booking payments − expenses"
-                  strong
-                />
-              )}
-            </dl>
-          </Card>
-
-          {past && <Reconciliation day={d} isAdmin={isAdmin} />}
-
-          {past && (
-            <Card title="End-of-day count">
-              <EodSection day={d} isAdmin={isAdmin} onSaved={saved} />
-            </Card>
-          )}
-
-          {past && (
-            <Card>
-              <CashIncomeBlock day={d} onSaved={saved} />
-            </Card>
-          )}
-
-          <Card title="Transactions">
-            <DayTransactions day={d} />
-          </Card>
-
-          {d.bookingPayments.length > 0 && (
-            <Details title={`Booking details (${d.bookingPayments.length})`}>
-              <BookingPaymentList date={d.date} items={d.bookingPayments} total={d.income} />
-            </Details>
-          )}
-
-          {d.overpayments.length > 0 && (
-            <Card title="Overpaid bookings">
-              <ul className="divide-y divide-slate-100 text-sm dark:divide-zinc-800">
-                {d.overpayments.map((o) => (
-                  <li key={o.bookingId} className="flex items-center justify-between gap-4 py-1.5">
-                    <Link
-                      href={`/admin/bookings/${o.bookingId}`}
-                      className={`underline underline-offset-2 ${UI.heading}`}
-                    >
-                      {o.client}
-                    </Link>
-                    <span className={`font-medium ${statusClasses('missing').text}`}>
-                      +{fmt(o.amount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className={`mt-1 text-xs ${UI.muted}`}>
-                Collected more than the booking total (e.g. a tip). Open the booking for the reason.
-              </p>
-            </Card>
-          )}
-        </div>
-      </div>
+      {past ? (
+        <DailyClosing key={d.date} date={d.date} onChanged={saved}>
+          {layout}
+        </DailyClosing>
+      ) : (
+        layout(null, null)
+      )}
     </dialog>
   );
 }
@@ -289,78 +247,127 @@ function NavButton({
   );
 }
 
-/** Expected vs reported, side by side, with the variance large. Admin sees all three. */
+/**
+ * The cash check in one card: expected, counted and the variance (admin), or
+ * the count alone (staff count blind), then how the closing was submitted and decided.
+ */
 function CashCheck({
   day: d,
-  status,
   isAdmin,
+  closing,
+  message,
 }: {
   day: AuditDay;
-  status: ReturnType<typeof auditDayStatus>;
   isAdmin: boolean;
+  closing: ClosingParts | null;
+  message: string | null;
 }) {
-  const reported = d.reported;
-  const waiting = statusClasses(status === 'missing' ? 'missing' : 'pending');
-
-  if (!isAdmin) {
-    // Staff count the drawer blind: their count and the day's status only.
-    return (
-      <div className={`${UI.card} p-4`}>
-        <p className={`text-xs font-medium uppercase tracking-wide ${UI.muted}`}>Reported cash</p>
-        <p
-          className={`mt-1 text-2xl font-semibold tabular-nums ${reported === null ? waiting.text : UI.heading}`}
-        >
-          {reported === null ? 'Not filed yet' : fmt(reported)}
-        </p>
-        {status === 'flagged' && (
-          <p className={`mt-1 text-xs ${statusClasses('flagged').text}`}>
-            An admin will review this day’s count.
-          </p>
-        )}
-      </div>
-    );
-  }
-
+  const counted = d.reported === null ? 'Not filed' : fmt(d.reported);
   const v = d.variance;
-  const vc = v === null ? waiting : varianceClasses(v);
+  const vc = v === null ? null : varianceClasses(v);
   return (
-    <div className={`${UI.card} p-4`}>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-        <BigFigure
-          label="Expected cash"
-          value={d.expectedCash === null ? '—' : fmt(d.expectedCash)}
-          hint="from the records"
-        />
-        <BigFigure
-          label="Reported cash"
-          value={reported === null ? 'Not filed' : fmt(reported)}
-          hint="staff count"
-          tone={reported === null ? waiting.text : undefined}
-        />
-        <div className={`col-span-2 rounded-lg px-3 py-2 ${vc.soft}`}>
-          <p className={`text-xs font-medium uppercase tracking-wide ${UI.muted}`}>Variance</p>
-          <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${vc.text}`}>
-            {v === null ? '—' : fmtSigned(v)}
-          </p>
-          <p className={`text-xs ${vc.text}`}>
-            {v === null
-              ? d.expectedCash === null
-                ? 'Nothing earlier to check against'
-                : status === 'missing'
-                  ? 'No EOD filed'
-                  : 'Waiting for the EOD'
-              : Math.abs(v) < 0.005
-                ? 'Balanced'
-                : v > 0
-                  ? 'More cash than expected'
-                  : 'Less cash than expected'}
+    <Card title="Cash check">
+      {isAdmin ? (
+        <div className="grid grid-cols-3 gap-2">
+          <BigFigure label="Expected" value={d.expectedCash === null ? '—' : fmt(d.expectedCash)} />
+          <BigFigure
+            label="Counted"
+            value={counted}
+            tone={d.reported === null ? statusClasses('pending').text : undefined}
+          />
+          <BigFigure
+            label="Variance"
+            value={v === null ? '—' : fmtSigned(v)}
+            tone={vc?.text}
+            hint={
+              v === null
+                ? d.reported === null
+                  ? 'waiting for the count'
+                  : 'nothing to check against'
+                : Math.abs(v) < 0.005
+                  ? 'Balanced'
+                  : v > 0
+                    ? 'more than expected'
+                    : 'less than expected'
+            }
+          />
+        </div>
+      ) : (
+        <div>
+          <BigFigure
+            label="Counted"
+            value={counted}
+            tone={d.reported === null ? statusClasses('pending').text : undefined}
+          />
+          <p className={`text-xs ${UI.muted}`}>
+            Count blind: the expected amount is checked by the system and shown to admins only.
           </p>
         </div>
-      </div>
-      {status === 'flagged' && v !== null && (
-        <p className={`mt-3 text-xs ${UI.muted}`}>{flagNote(v)}</p>
       )}
-    </div>
+      {isAdmin && v !== null && Math.abs(v) >= 0.005 && (
+        <p className={`mt-2 text-xs ${UI.muted}`}>{flagNote(v)}</p>
+      )}
+      {(closing?.meta || message) && (
+        <div className="mt-3 border-t border-slate-100 pt-2 dark:border-zinc-800">
+          {closing?.meta ?? <p className={`text-xs ${UI.muted}`}>{message}</p>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The day's money, as on the calendar card: cash and GCash/bank received that
+ * day (advances included), expenses, and Total; net sales for admins.
+ */
+function Money({ day: d, isAdmin }: { day: AuditDay; isAdmin: boolean }) {
+  const total = d.cash + d.nonCash - d.expenses;
+  return (
+    <Card title="Money">
+      <dl className="divide-y divide-slate-100 text-sm dark:divide-zinc-800">
+        <Figure
+          label="Cash"
+          value={fmt(d.cash)}
+          detail="goes in the drawer"
+          tone={d.cash ? FIN.income : undefined}
+        />
+        <Figure
+          label="GCash/Bank"
+          value={fmt(d.nonCash)}
+          detail={
+            d.nonCashByMode.length > 0
+              ? d.nonCashByMode.map((m) => `${m.mode} ${fmt(m.amount)}`).join(' · ')
+              : undefined
+          }
+          tone={d.nonCash ? FIN.bank : undefined}
+        />
+        <Figure
+          label="Expenses"
+          value={fmtExpenses(d.expenses)}
+          detail={
+            d.expenses > 0 ? `${fmt(d.cashExpenses)} paid in cash from the drawer` : undefined
+          }
+          tone={d.expenses ? FIN.expense : undefined}
+        />
+        <Figure
+          label="Total"
+          value={fmt(total)}
+          detail={
+            d.heldForLater >= 0.01
+              ? `incl. ${fmt(d.heldForLater)} paid in advance for later sessions`
+              : undefined
+          }
+          strong
+        />
+        {isAdmin && (
+          <Figure
+            label="Net sales"
+            value={fmt(d.income - d.expenses)}
+            detail={`booking payments ${fmt(d.income)} − expenses`}
+          />
+        )}
+      </dl>
+    </Card>
   );
 }
 
@@ -368,7 +375,7 @@ function CashCheck({
 function Reconciliation({ day: d, isAdmin }: { day: AuditDay; isAdmin: boolean }) {
   const otherExpenses = d.expenses - d.cashExpenses;
   return (
-    <Card title={isAdmin ? 'How expected cash is worked out' : 'Cash movements'}>
+    <>
       <dl className="text-sm">
         {isAdmin && (
           <>
@@ -427,7 +434,7 @@ function Reconciliation({ day: d, isAdmin }: { day: AuditDay; isAdmin: boolean }
           {otherExpenses >= 0.01 && <> · expenses paid another way {fmt(otherExpenses)}</>}
         </p>
       </div>
-    </Card>
+    </>
   );
 }
 
@@ -485,9 +492,18 @@ function Card({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-function Details({ title, children }: { title: string; children: ReactNode }) {
+function Details({
+  title,
+  children,
+  open,
+}: {
+  title: string;
+  children: ReactNode;
+  /** Start unfolded. */
+  open?: boolean;
+}) {
   return (
-    <details className={`${UI.card} group`}>
+    <details open={open} className={`${UI.card} group`}>
       <summary
         className={`flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium ${UI.heading}`}
       >
@@ -514,7 +530,9 @@ function BigFigure({
   return (
     <div className="px-1 py-2">
       <p className={`text-xs font-medium uppercase tracking-wide ${UI.muted}`}>{label}</p>
-      <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone ?? UI.heading}`}>{value}</p>
+      <p className={`mt-0.5 text-lg font-semibold tabular-nums sm:text-xl ${tone ?? UI.heading}`}>
+        {value}
+      </p>
       {hint && <p className={`text-xs ${UI.muted}`}>{hint}</p>}
     </div>
   );

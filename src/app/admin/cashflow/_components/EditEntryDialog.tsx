@@ -1,5 +1,6 @@
 'use client';
 
+import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, useId, useRef, useState, useTransition } from 'react';
 import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
@@ -16,7 +17,7 @@ import {
   normalizeText,
   showEditValue,
 } from '@/lib/cash-edits';
-import { submitCashEdit } from '../edit-actions';
+import { deleteExpense, submitCashEdit } from '../edit-actions';
 
 const INPUT =
   'w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-400';
@@ -85,7 +86,10 @@ export default function EditEntryDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const [step, setStep] = useState<'edit' | 'review'>('edit');
+  // 'delete': admins removing an expense that should never have been saved (note required).
+  const [step, setStep] = useState<'edit' | 'review' | 'delete'>('edit');
+  const router = useRouter();
+  const pathname = usePathname();
   const [changes, setChanges] = useState<CashEditChange[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<'saved' | 'requested' | null>(null);
@@ -117,6 +121,25 @@ export default function EditEntryDialog({
     const formData = new FormData(event.currentTarget);
     setError(null);
 
+    if (step === 'delete') {
+      startTransition(async () => {
+        const res = await deleteExpense(formData);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        dirty.current = false;
+        dialogRef.current?.close();
+        // The expense's own page is gone; a list just reloads without the row.
+        if (pathname.startsWith('/admin/expenses/')) {
+          router.replace('/admin/finances?tab=transactions&type=expense');
+        } else {
+          router.refresh();
+        }
+      });
+      return;
+    }
+
     if (step === 'edit') {
       const diff = diffCashEdit(kind, values, typedValues(kind, formData, values));
       if (diff.length === 0) {
@@ -140,6 +163,9 @@ export default function EditEntryDialog({
   };
 
   const editing = step === 'edit';
+  const deleting = step === 'delete';
+  // Admins only; an inventory purchase's stock was already added, so it stays.
+  const canDelete = direct && kind === 'expense' && !categoryLocked;
 
   return (
     <>
@@ -181,11 +207,13 @@ export default function EditEntryDialog({
           <DrawerHeader
             titleId={`${uid}-title`}
             title={
-              editing
-                ? `Edit ${CASH_EDIT_KIND_LABELS[kind].toLowerCase()}${values.date ? `, ${values.date}` : ''}`
-                : direct
-                  ? 'Confirm change'
-                  : 'Request Transaction Change'
+              deleting
+                ? 'Delete expense'
+                : editing
+                  ? `Edit ${CASH_EDIT_KIND_LABELS[kind].toLowerCase()}${values.date ? `, ${values.date}` : ''}`
+                  : direct
+                    ? 'Confirm change'
+                    : 'Request Transaction Change'
             }
             onClose={close}
           />
@@ -193,11 +221,13 @@ export default function EditEntryDialog({
           <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
             <div>
               <p className="text-xs text-zinc-500">
-                {editing
-                  ? `Saved: ${money(values.amount)}.${direct ? '' : ' Changes to saved records need admin approval.'}`
-                  : direct
-                    ? 'This saves right away and is logged with your reason.'
-                    : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
+                {deleting
+                  ? `Delete this ${money(values.amount)} expense${values.date ? ` from ${values.date}` : ''}? It's removed from Finance, Audit and Reports right away, and waiting Daily Closings are checked again. The entry and your note stay in the activity log.`
+                  : editing
+                    ? `Saved: ${money(values.amount)}.${direct ? '' : ' Changes to saved records need admin approval.'}`
+                    : direct
+                      ? 'This saves right away and is logged with your reason.'
+                      : 'Changes to existing financial records require admin approval. Please provide a reason for this update.'}
               </p>
               {editing && pending && (
                 <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
@@ -354,7 +384,7 @@ export default function EditEntryDialog({
               )}
             </div>
 
-            {!editing && (
+            {step === 'review' && (
               <>
                 <table className="w-full text-xs">
                   <thead>
@@ -398,6 +428,24 @@ export default function EditEntryDialog({
               </>
             )}
 
+            {deleting && (
+              <div>
+                <label htmlFor={`${uid}-note`} className={LABEL}>
+                  Note for deletion
+                </label>
+                <textarea
+                  id={`${uid}-note`}
+                  name="note"
+                  rows={3}
+                  minLength={3}
+                  maxLength={500}
+                  required
+                  placeholder="e.g. Duplicate: the same salary was saved twice"
+                  className={INPUT}
+                />
+              </div>
+            )}
+
             {error && (
               <p role="alert" className="text-xs text-red-500">
                 {error}
@@ -406,6 +454,21 @@ export default function EditEntryDialog({
           </div>
 
           <footer className="flex justify-end gap-2 border-t border-zinc-200 px-5 py-4 dark:border-zinc-800">
+            {editing && canDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  // Drop any half-made edit: hidden fields still validate on submit.
+                  formRef.current?.reset();
+                  dirty.current = false;
+                  setError(null);
+                  setStep('delete');
+                }}
+                className="mr-auto rounded-md px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+              >
+                Delete expense
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -420,17 +483,25 @@ export default function EditEntryDialog({
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-80 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              className={
+                deleting
+                  ? 'rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50'
+                  : 'rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-80 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900'
+              }
             >
-              {editing
-                ? 'Save changes'
-                : busy
-                  ? direct
-                    ? 'Saving…'
-                    : 'Sending…'
-                  : direct
-                    ? 'Save'
-                    : 'Submit for Approval'}
+              {deleting
+                ? busy
+                  ? 'Deleting…'
+                  : 'Delete expense'
+                : editing
+                  ? 'Save changes'
+                  : busy
+                    ? direct
+                      ? 'Saving…'
+                      : 'Sending…'
+                    : direct
+                      ? 'Save'
+                      : 'Submit for Approval'}
             </button>
           </footer>
         </form>

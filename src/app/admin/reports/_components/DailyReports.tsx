@@ -237,7 +237,8 @@ function Toggle<T extends string>({
 }
 
 const th = 'px-3 py-2 font-medium text-zinc-600 dark:text-zinc-400';
-const td = 'px-3 py-2 text-zinc-800 dark:text-zinc-200';
+const tdBase = 'px-3 py-2';
+const td = `${tdBase} text-zinc-800 dark:text-zinc-200`;
 
 function netClass(n: number): string {
   return n < 0 ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-zinc-100';
@@ -267,7 +268,7 @@ function IncomeTable({ rows }: { rows: DailyIncome[] }) {
               <td className={`${td} whitespace-nowrap`}>{dayLabel(r.date)}</td>
               <td className={`${td} text-right`}>{peso(r.gross)}</td>
               <td
-                className={`${td} text-right ${r.expenses ? 'text-red-600 dark:text-red-400' : 'text-zinc-500'}`}
+                className={`${tdBase} text-right ${r.expenses ? 'text-red-600 dark:text-red-400' : 'text-zinc-500'}`}
               >
                 {r.expenses ? `−${peso(r.expenses)}` : '—'}
               </td>
@@ -282,7 +283,7 @@ function IncomeTable({ rows }: { rows: DailyIncome[] }) {
             <td className={td}>Month total</td>
             <td className={`${td} text-right`}>{peso(total.gross)}</td>
             <td
-              className={`${td} text-right ${total.expenses ? 'text-red-600 dark:text-red-400' : ''}`}
+              className={`${tdBase} text-right ${total.expenses ? 'text-red-600 dark:text-red-400' : 'text-zinc-800 dark:text-zinc-200'}`}
             >
               −{peso(total.expenses)}
             </td>

@@ -394,7 +394,7 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                     <td className={`${TD} text-right tabular-nums`}>{fmt(row.cash)}</td>
                     <td className={`${TD} text-right tabular-nums`}>{fmt(row.total)}</td>
                     <td
-                      className={`${TD} text-right tabular-nums ${row.expenses > 0 ? EXPENSE_TONE : 'text-zinc-500'}`}
+                      className={`${TD_BASE} text-right tabular-nums ${row.expenses > 0 ? EXPENSE_TONE : 'text-zinc-500'}`}
                     >
                       {row.expenses > 0 ? `−${fmt(row.expenses)}` : '—'}
                     </td>
@@ -420,7 +420,7 @@ async function AdminView({ today, from, to }: { today: string; from: string; to:
                   <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.cash)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{fmt(rangeDayTotals.total)}</td>
                   <td
-                    className={`${TD} text-right tabular-nums ${rangeDayTotals.expenses > 0 ? EXPENSE_TONE : ''}`}
+                    className={`${TD_BASE} text-right tabular-nums ${rangeDayTotals.expenses > 0 ? EXPENSE_TONE : 'text-zinc-800 dark:text-zinc-200'}`}
                   >
                     {rangeDayTotals.expenses > 0 ? `−${fmt(rangeDayTotals.expenses)}` : '—'}
                   </td>
@@ -602,7 +602,8 @@ const SUMMARY =
   'mb-2 flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-zinc-800 select-none dark:text-zinc-200 [&::-webkit-details-marker]:hidden before:inline-block before:w-3 before:text-zinc-400 before:content-["▸"] group-open:before:content-["▾"]';
 const THEAD = 'border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800';
 const TH = 'pb-1.5 pr-3 font-medium';
-const TD = 'whitespace-nowrap py-1.5 pr-3 text-zinc-800 dark:text-zinc-200';
+const TD_BASE = 'whitespace-nowrap py-1.5 pr-3';
+const TD = `${TD_BASE} text-zinc-800 dark:text-zinc-200`;
 
 // ── Staff View ─────────────────────────────────────────────────────────
 async function StaffView({

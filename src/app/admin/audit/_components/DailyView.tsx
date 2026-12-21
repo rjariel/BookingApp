@@ -183,6 +183,7 @@ function DayCell({
       <div className="mt-1 min-w-0">
         {d.income !== 0 && (
           <p className={`truncate text-xs font-medium tabular-nums ${UI.heading}`}>
+            <span className={`mr-1 text-[11px] font-normal ${UI.muted}`}>Total</span>
             {fmt(d.income)}
           </p>
         )}

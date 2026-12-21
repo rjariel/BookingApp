@@ -208,7 +208,11 @@ export function PeriodSummary({
 /** Shared table header/cell classes for the weekly and monthly tables. */
 export const th =
   'px-3 py-2 text-right text-xs font-medium uppercase tracking-wide text-zinc-500 first:text-left';
-export const td = 'px-3 py-2.5 text-right text-zinc-700 dark:text-zinc-300 first:text-left';
+/** Table cell layout without a text colour, for cells that set their own (e.g. red expenses). */
+export const tdBase = 'px-3 py-2.5 text-right first:text-left';
+export const td = `${tdBase} text-zinc-700 dark:text-zinc-300`;
+/** Expense cell: red when there is an amount, else the normal cell. */
+export const tdExpense = (amount: number) => (amount ? `${tdBase} ${FIN.expense}` : td);
 
 // ── Audit palette (light per the design brief, matched dark) ─────────────
 export const UI = {

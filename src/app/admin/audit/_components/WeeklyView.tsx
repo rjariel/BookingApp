@@ -3,7 +3,16 @@
 import { format, parseISO } from 'date-fns';
 import { summarizeAuditDays } from '@/lib/audit';
 import type { MonthlyAuditCalendar } from '@/lib/services/reports';
-import { AccountedBadge, FIN, fmt, fmtExpenses, fmtLastEod, issueFlag, td, th } from './shared';
+import {
+  AccountedBadge,
+  fmt,
+  fmtExpenses,
+  fmtLastEod,
+  issueFlag,
+  td,
+  tdExpense,
+  th,
+} from './shared';
 
 /**
  * One row per Mon–Sun week of the selected month. Weeks at the edges of the
@@ -66,9 +75,7 @@ export function WeeklyView({
                 </button>
               </td>
               <td className={td}>{fmt(r.summary.income)}</td>
-              <td className={`${td} ${r.summary.expenses ? FIN.expense : ''}`}>
-                {fmtExpenses(r.summary.expenses)}
-              </td>
+              <td className={tdExpense(r.summary.expenses)}>{fmtExpenses(r.summary.expenses)}</td>
               {showNet && (
                 <td className={`${td} font-semibold text-zinc-900 dark:text-zinc-100`}>
                   {fmt(r.summary.net)}

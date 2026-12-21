@@ -1,7 +1,14 @@
 import type { AuditDayStatus, AuditSummary } from '@/lib/audit';
 import { isFullyAccounted, VARIANCE_EPSILON } from '@/lib/audit';
 
-export const fmt = (v: number) => `₱${v.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+/** Pesos with the minus before the sign: −₱352.00, not ₱-352.00. Sub-centavo noise shows ₱0.00. */
+export const fmt = (v: number) => {
+  const peso = `₱${Math.abs(v).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+  return v <= -0.005 ? `−${peso}` : peso;
+};
 
 export const fmtExpenses = (v: number) => (v > 0 ? `−${fmt(v)}` : fmt(0));
 

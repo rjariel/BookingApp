@@ -209,9 +209,7 @@ function FlowRow({ label, value }: { label: string; value: number }) {
   return (
     <>
       <dt className="text-zinc-600 dark:text-zinc-400">{label}</dt>
-      <dd className="text-right text-zinc-800 dark:text-zinc-200">
-        {value < 0 ? `−${fmt(-value)}` : fmt(Math.abs(value))}
-      </dd>
+      <dd className="text-right text-zinc-800 dark:text-zinc-200">{fmt(value)}</dd>
     </>
   );
 }

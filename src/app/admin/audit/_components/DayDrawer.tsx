@@ -149,6 +149,14 @@ export function DayDrawer({
               <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">
                 Daily Closing
               </h3>
+              <p className="text-sm">
+                <span className={UI.muted}>Staff on duty: </span>
+                {d.onDuty.length > 0 ? (
+                  <span className={`font-medium ${UI.heading}`}>{d.onDuty.join(', ')}</span>
+                ) : (
+                  <span className={UI.muted}>No one recorded</span>
+                )}
+              </p>
               <DailyClosing key={d.date} date={d.date} onChanged={saved} compact />
             </section>
           )}

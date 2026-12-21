@@ -456,6 +456,8 @@ export interface AuditDay {
   eodEdit: AuditEodEdit | null;
   /** Who filed the day's EOD report(s), when, and their notes (display only). */
   eodFilings: AuditEodFiling[];
+  /** Names of the staff on the day's duty roster (Duty page), in the order they were added. */
+  onDuty: string[];
   /** Reported EOD − expected drawer cash. */
   variance: number | null;
 }

@@ -6,36 +6,36 @@ plus read-only checks on production. Nothing in production was changed.
 
 ## Results matrix
 
-| Calculation | Where | Rule | Expected | Actual (before fix) | Status |
-|---|---|---|---|---|---|
-| Booking total | `lib/pricing.ts` `calcBookingTotal` | package price + Σ(add-on qty × unit price), centavos | — | 16 unit tests; DB: total ≥ add-ons on all 730 bookings | ✅ Pass |
-| Percentage add-on (rescheduling fee) | `addonUnitPrice` | % × package price, rounded to centavos | — | correct, but can give half-pesos (₱574.50) | ⚠️ Policy question |
-| Amount paid / add-ons paid | `booking-payments.ts` `recordBucketChange` | running totals = Σ ledger rows per bucket | 0 mismatches | 0 mismatches (prod + staging) | ✅ Pass |
-| Payment status | `paymentStatusFor` + inline copies in actions | unpaid / partial / paid from paid vs total | 0 mismatches | 0 mismatches | ✅ Pass |
-| Overpayment | `overpaidAmount`, `checkOverpayment` | extra ≥ ₱0.01, note required at creation | — | 38 overpaid bookings on prod without a note (all but 4 predate the rule or came from payment edits, which allow it by design) | ⚠️ Data review |
-| Payment splits | `payment-splits.ts` | parts + rest = amount collected | — | 10 unit tests | ✅ Pass |
-| **Reports → Expenses (month)** | `services/reports.ts` `getMonthlyExpenses` | Σ expenses by **spent-on** date | Sep ₱28,048 | **₱9,800** (by entry date, UTC month) | ❌ **Fixed** |
-| **Reports → Net Profit (month)** | `getMonthlyReport` | sales − expenses | Oct **+₱46,244** | **−₱8,004** | ❌ **Fixed** |
-| Reports → Salaries | `getMonthlySalaries` | — | (none: salaries are Salary expenses) | +₱31,000/month estimate from today's profiles, added to every month on top of recorded Salary expenses | ❌ **Removed** |
-| Reports → Withdrawals | `getMonthlyExpenses` | not an expense (as the daily table and Audit say) | excluded | included | ❌ **Fixed** |
-| Reports → trend chart expenses | `getMonthlyTrend` | by spent-on date | — | by entry date (UTC) | ❌ **Fixed** |
-| Reports → income | `getMonthlyIncome` / `loadDailySales` | Σ payments on max(PH paid day, PH session day) | SQL total | equal, every month Jul–Dec | ✅ Pass |
-| Reports → Packages Breakdown | `getPackagesTally` | sums to month income | income | equal | ✅ Pass |
-| Reports → daily table | `getDailyIncome` | sums to month cards | cards | equal after fix | ✅ Pass |
-| Finance Overview balance | `finances/_views/Overview.tsx` | opening + in − expenses − withdrawals, by spent-on | — | uses spent-on | ✅ Pass (code review) |
-| Expected drawer cash / variance | `lib/audit.ts`, `lib/daily-closing.ts` | start cash + cash in − cash out | — | 64 unit tests; not yet reconciled against stored closings | ⏳ Next pass |
-| Peso formatting | `audit/_components/shared.tsx` `fmt` | −₱352.00, no −0 | — | 4 unit tests | ✅ Pass |
+| Calculation                          | Where                                         | Rule                                                 | Expected                             | Actual (before fix)                                                                                                           | Status                |
+| ------------------------------------ | --------------------------------------------- | ---------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Booking total                        | `lib/pricing.ts` `calcBookingTotal`           | package price + Σ(add-on qty × unit price), centavos | —                                    | 16 unit tests; DB: total ≥ add-ons on all 730 bookings                                                                        | ✅ Pass               |
+| Percentage add-on (rescheduling fee) | `addonUnitPrice`                              | % × package price, rounded to centavos               | —                                    | correct, but can give half-pesos (₱574.50)                                                                                    | ⚠️ Policy question    |
+| Amount paid / add-ons paid           | `booking-payments.ts` `recordBucketChange`    | running totals = Σ ledger rows per bucket            | 0 mismatches                         | 0 mismatches (prod + staging)                                                                                                 | ✅ Pass               |
+| Payment status                       | `paymentStatusFor` + inline copies in actions | unpaid / partial / paid from paid vs total           | 0 mismatches                         | 0 mismatches                                                                                                                  | ✅ Pass               |
+| Overpayment                          | `overpaidAmount`, `checkOverpayment`          | extra ≥ ₱0.01, note required at creation             | —                                    | 38 overpaid bookings on prod without a note (all but 4 predate the rule or came from payment edits, which allow it by design) | ⚠️ Data review        |
+| Payment splits                       | `payment-splits.ts`                           | parts + rest = amount collected                      | —                                    | 10 unit tests                                                                                                                 | ✅ Pass               |
+| **Reports → Expenses (month)**       | `services/reports.ts` `getMonthlyExpenses`    | Σ expenses by **spent-on** date                      | Sep ₱28,048                          | **₱9,800** (by entry date, UTC month)                                                                                         | ❌ **Fixed**          |
+| **Reports → Net Profit (month)**     | `getMonthlyReport`                            | sales − expenses                                     | Oct **+₱46,244**                     | **−₱8,004**                                                                                                                   | ❌ **Fixed**          |
+| Reports → Salaries                   | `getMonthlySalaries`                          | —                                                    | (none: salaries are Salary expenses) | +₱31,000/month estimate from today's profiles, added to every month on top of recorded Salary expenses                        | ❌ **Removed**        |
+| Reports → Withdrawals                | `getMonthlyExpenses`                          | not an expense (as the daily table and Audit say)    | excluded                             | included                                                                                                                      | ❌ **Fixed**          |
+| Reports → trend chart expenses       | `getMonthlyTrend`                             | by spent-on date                                     | —                                    | by entry date (UTC)                                                                                                           | ❌ **Fixed**          |
+| Reports → income                     | `getMonthlyIncome` / `loadDailySales`         | Σ payments on max(PH paid day, PH session day)       | SQL total                            | equal, every month Jul–Dec                                                                                                    | ✅ Pass               |
+| Reports → Packages Breakdown         | `getPackagesTally`                            | sums to month income                                 | income                               | equal                                                                                                                         | ✅ Pass               |
+| Reports → daily table                | `getDailyIncome`                              | sums to month cards                                  | cards                                | equal after fix                                                                                                               | ✅ Pass               |
+| Finance Overview balance             | `finances/_views/Overview.tsx`                | opening + in − expenses − withdrawals, by spent-on   | —                                    | uses spent-on                                                                                                                 | ✅ Pass (code review) |
+| Expected drawer cash / variance      | `lib/audit.ts`, `lib/daily-closing.ts`        | start cash + cash in − cash out                      | —                                    | 64 unit tests; not yet reconciled against stored closings                                                                     | ⏳ Next pass          |
+| Peso formatting                      | `audit/_components/shared.tsx` `fmt`          | −₱352.00, no −0                                      | —                                    | 4 unit tests                                                                                                                  | ✅ Pass               |
 
 ### Reports Net Profit, before vs after (staging = production figures)
 
-| Month | Income | Reports showed | Correct | Off by |
-|---|---|---|---|---|
-| 2026-07 | ₱86,586.99 | ₱33,564.99 | ₱64,564.99 | −₱31,000 |
-| 2026-08 | ₱76,445.03 | ₱24,337.03 | ₱55,337.03 | −₱31,000 |
-| 2026-09 | ₱89,027.00 | ₱48,227.00 | ₱60,979.00 | −₱12,752 |
-| 2026-10 | ₱84,735.00 | −₱8,004.00 | ₱46,244.00 | −₱54,248 |
-| 2026-11 | ₱66,935.00 | ₱11,648.00 | ₱42,648.00 | −₱31,000 |
-| 2026-12 (to 22nd) | ₱89,473.00 | ₱38,486.00 | ₱69,535.00 | −₱31,049 |
+| Month             | Income     | Reports showed | Correct    | Off by   |
+| ----------------- | ---------- | -------------- | ---------- | -------- |
+| 2026-07           | ₱86,586.99 | ₱33,564.99     | ₱64,564.99 | −₱31,000 |
+| 2026-08           | ₱76,445.03 | ₱24,337.03     | ₱55,337.03 | −₱31,000 |
+| 2026-09           | ₱89,027.00 | ₱48,227.00     | ₱60,979.00 | −₱12,752 |
+| 2026-10           | ₱84,735.00 | −₱8,004.00     | ₱46,244.00 | −₱54,248 |
+| 2026-11           | ₱66,935.00 | ₱11,648.00     | ₱42,648.00 | −₱31,000 |
+| 2026-12 (to 22nd) | ₱89,473.00 | ₱38,486.00     | ₱69,535.00 | −₱31,049 |
 
 Causes: the ₱31,000 payroll estimate every month; 13 September expenses
 (₱18,248) entered in October; October's ₱5,000 and December's ₱49
@@ -47,10 +47,10 @@ withdrawals counted as expenses.
    `createBooking`, `Math.min(addonsAmountPaid, addonsTotal)`). Typing ₱600
    for ₱500 of add-ons records ₱500 and drops ₱100 without a message. The
    add-ons form on an existing booking allows a confirmed overpayment instead.
-   *Proposed:* treat it like the package payment (confirm + note) or refuse.
+   _Proposed:_ treat it like the package payment (confirm + note) or refuse.
 2. **Changing a booking's package** keeps percentage add-ons at the old
    package's price and doesn't re-check overpayment. No affected rows today.
-   *Question:* should the rescheduling fee follow the new package?
+   _Question:_ should the rescheduling fee follow the new package?
 3. **Odd centavos on prod:** payments ₱149.02 (`2609b9a3`), ₱498.99
    (`e9dcfd6f`), ₱499.01 (`cfd83d74`) look like typos; ₱574.50 is a real 50%
    fee on ₱1,149. These explain the stray centavos in the totals.

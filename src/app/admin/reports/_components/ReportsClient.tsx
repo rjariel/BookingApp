@@ -111,7 +111,7 @@ export function ReportsClient() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <Card label="Income" value={`₱${report.income.toFixed(2)}`} />
             <Card
-              label="Expenses & Salaries"
+              label="Expenses"
               value={`₱${report.expenses.toFixed(2)}`}
               secondary
               expense={report.expenses > 0}

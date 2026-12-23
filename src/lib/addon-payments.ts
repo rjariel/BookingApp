@@ -47,38 +47,60 @@ function sameTotals(a: MethodAmount[], b: MethodAmount[]): boolean {
 
 /**
  * Each line's method and amount paid, consistent with the ledger.
- * Saved per-line values are used when they add up to the ledger per method;
- * otherwise (older lines, or the ledger changed elsewhere, e.g. Change payment
- * method or an approved correction) the ledger's payments are spread over the
- * lines in order, each line taking the method that paid most of it.
+ * Saved per-line values are used when they add up to the ledger per method.
+ * Otherwise (older lines, or the ledger changed elsewhere, e.g. Change payment
+ * method or an approved correction) each method's total is placed whole on one
+ * line where it fits (an unpaid line it fills exactly, then the smallest unpaid line it fits, then
+ * any line),
+ * largest method first. A method that fits nowhere whole is spread over the
+ * lines in order; a line paid by several methods lists them in `parts`.
+ * Either way the lines add up to the ledger per method.
  */
 export function allocateLines(
   lines: AddonPayLine[],
   ledger: MethodAmount[],
-): { modeId: string | null; paid: number }[] {
+): { modeId: string | null; paid: number; parts: MethodAmount[] }[] {
   const ledgerTotals = methodTotals(ledger).filter((m) => m.amount > 0);
   if (lines.every((l) => l.paid !== null)) {
     const stored = lines.map((l) => ({ modeId: l.modeId, paid: l.paid ?? 0 }));
-    if (sameTotals(lineTotals(stored), ledgerTotals)) return stored;
-  }
-  const left = ledgerTotals.map((m) => ({ ...m }));
-  return lines.map((line) => {
-    let need = round2(line.total);
-    const parts: MethodAmount[] = [];
-    for (const m of left) {
-      if (need <= 0) break;
-      const take = round2(Math.min(need, m.amount));
-      if (take <= 0) continue;
-      m.amount = round2(m.amount - take);
-      need = round2(need - take);
-      parts.push({ modeId: m.modeId, amount: take });
+    if (sameTotals(lineTotals(stored), ledgerTotals)) {
+      return stored.map((l) => ({
+        ...l,
+        parts: l.paid > 0 ? [{ modeId: l.modeId, amount: l.paid }] : [],
+      }));
     }
-    const paid = round2(parts.reduce((s, p) => s + p.amount, 0));
-    const main = parts.reduce<MethodAmount | null>(
-      (a, p) => (!a || p.amount > a.amount ? p : a),
-      null,
-    );
-    return { modeId: paid > 0 ? (main?.modeId ?? null) : null, paid };
+  }
+  const parts: MethodAmount[][] = lines.map(() => []);
+  const room = (i: number) =>
+    round2((lines[i]?.total ?? 0) - (parts[i] ?? []).reduce((s, p) => s + p.amount, 0));
+  const byAmount = [...ledgerTotals].sort((x, y) => y.amount - x.amount);
+  for (const m of byAmount) {
+    const idx = lines.map((_, i) => i);
+    const fits = (i: number) => Math.abs(room(i) - m.amount) < 0.005;
+    const exactUnpaid = idx.find((i) => parts[i]?.length === 0 && fits(i));
+    const exact = idx.find(fits);
+    const unpaid = idx
+      .filter((i) => parts[i]?.length === 0 && room(i) >= m.amount - 0.004)
+      .sort((x, y) => room(x) - room(y))[0];
+    const any = idx.filter((i) => room(i) >= m.amount - 0.004).sort((x, y) => room(x) - room(y))[0];
+    const target = exactUnpaid ?? unpaid ?? exact ?? any;
+    if (target !== undefined) {
+      parts[target]?.push({ ...m });
+      continue;
+    }
+    let left = m.amount;
+    for (const i of idx) {
+      if (left <= 0) break;
+      const take = round2(Math.min(left, room(i)));
+      if (take <= 0) continue;
+      parts[i]?.push({ modeId: m.modeId, amount: take });
+      left = round2(left - take);
+    }
+  }
+  return parts.map((ps) => {
+    const merged = methodTotals(ps);
+    const paid = round2(merged.reduce((s, p) => s + p.amount, 0));
+    return { modeId: paid > 0 ? mainMethod(merged) : null, paid, parts: merged };
   });
 }
 

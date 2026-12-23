@@ -43,9 +43,24 @@ describe('allocateLines', () => {
       { modeId: G, amount: 800 },
       { modeId: C, amount: 250 },
     ];
-    expect(allocateLines(lines, ledger)).toEqual([
+    expect(allocateLines(lines, ledger).map(({ modeId, paid }) => ({ modeId, paid }))).toEqual([
       { modeId: G, paid: 800 },
       { modeId: C, paid: 250 },
+    ]);
+  });
+
+  it('places an older split whole on the lines it fits (₱550 GCash + ₱250 Cash)', () => {
+    const lines = [
+      { total: 800, modeId: null, paid: null },
+      { total: 250, modeId: null, paid: null },
+    ];
+    const ledger = [
+      { modeId: G, amount: 550 },
+      { modeId: C, amount: 250 },
+    ];
+    expect(allocateLines(lines, ledger)).toEqual([
+      { modeId: G, paid: 550, parts: [{ modeId: G, amount: 550 }] },
+      { modeId: C, paid: 250, parts: [{ modeId: C, amount: 250 }] },
     ]);
   });
 
@@ -55,23 +70,44 @@ describe('allocateLines', () => {
       { total: 250, modeId: null, paid: null },
     ];
     expect(allocateLines(lines, [{ modeId: G, amount: 800 }])).toEqual([
-      { modeId: G, paid: 800 },
-      { modeId: null, paid: 0 },
+      { modeId: G, paid: 800, parts: [{ modeId: G, amount: 800 }] },
+      { modeId: null, paid: 0, parts: [] },
     ]);
   });
 
-  it('gives a line the method that paid most of it', () => {
+  it('lists every method on a line paid by several', () => {
     const lines = [{ total: 1050, modeId: null, paid: null }];
     const ledger = [
       { modeId: G, amount: 550 },
       { modeId: C, amount: 250 },
     ];
-    expect(allocateLines(lines, ledger)).toEqual([{ modeId: G, paid: 800 }]);
+    expect(allocateLines(lines, ledger)).toEqual([
+      {
+        modeId: G,
+        paid: 800,
+        parts: [
+          { modeId: G, amount: 550 },
+          { modeId: C, amount: 250 },
+        ],
+      },
+    ]);
+  });
+
+  it('spreads a method that fits on no single line', () => {
+    const lines = [
+      { total: 200, modeId: null, paid: null },
+      { total: 200, modeId: null, paid: null },
+    ];
+    const out = allocateLines(lines, [{ modeId: C, amount: 300 }]);
+    expect(out.map((l) => l.paid)).toEqual([200, 100]);
   });
 
   it('re-spreads when the ledger changed elsewhere', () => {
     const lines = [{ total: 200, modeId: C, paid: 200 }];
-    expect(allocateLines(lines, [{ modeId: G, amount: 200 }])).toEqual([{ modeId: G, paid: 200 }]);
+    expect(allocateLines(lines, [{ modeId: G, amount: 200 }])[0]).toMatchObject({
+      modeId: G,
+      paid: 200,
+    });
   });
 });
 

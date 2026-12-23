@@ -17,6 +17,7 @@ import {
   paymentModes,
   users,
 } from '@/db/schema';
+import { allocateLines } from '@/lib/addon-payments';
 import { loadBookingPayments } from '@/lib/booking-payments';
 import {
   canEditBookingAddons,
@@ -41,7 +42,7 @@ import StatusTransitionButton from '../_components/StatusTransitionButton';
 import VerifyReceiptForm from '../_components/VerifyReceiptForm';
 import {
   changePaymentMethods,
-  saveBookingAddons,
+  saveAddonLines,
   updateBookingPayment,
   verifyOnlineBooking,
 } from '../actions';
@@ -144,6 +145,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         addonId: bookingAddons.addonId,
         qty: bookingAddons.qty,
         unitPrice: bookingAddons.unitPrice,
+        paymentModeId: bookingAddons.paymentModeId,
+        amountPaid: bookingAddons.amountPaid,
         addon: { id: addons.id, name: addons.name },
       })
       .from(bookingAddons)
@@ -224,6 +227,17 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const addonsAmountPaidNum = parseFloat(booking.addonsAmountPaid);
   const packageAmountPaid = parseFloat(booking.amountPaid) - addonsAmountPaidNum;
   const packageBalance = packageTotal - packageAmountPaid;
+  // Each add-on line's method and amount paid, kept consistent with the ledger.
+  const addonPaid = allocateLines(
+    addonRows.map((r) => ({
+      total: parseFloat(r.unitPrice) * r.qty,
+      modeId: r.paymentModeId,
+      paid: r.amountPaid === null ? null : parseFloat(r.amountPaid),
+    })),
+    payments
+      .filter((p) => p.bucket === 'addons')
+      .map((p) => ({ modeId: p.modeId, amount: p.amount })),
+  );
   const addonsTotal = addonRows.reduce((sum, r) => sum + parseFloat(r.unitPrice) * r.qty, 0);
   const addonsBalance = addonsTotal - addonsAmountPaidNum;
 
@@ -586,11 +600,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         >
           <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Add-ons</h2>
           <AddonsPanel
-            currentAddons={addonRows.map((r) => ({
+            currentAddons={addonRows.map((r, i) => ({
               addonId: r.addonId,
               name: r.addon?.name ?? 'Removed add-on',
               qty: r.qty,
               unitPrice: r.unitPrice,
+              modeId: addonPaid[i]?.modeId ?? null,
+              paid: addonPaid[i]?.paid ?? 0,
             }))}
             allAddons={allAddons.map((a) => ({
               id: a.id,
@@ -598,17 +614,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               // A % add-on (rescheduling fee) shows what it costs on this booking.
               price: addonUnitPrice(a, parseFloat(booking.package?.price ?? '0')),
             }))}
-            addonsPaid={addonsAmountPaidNum}
-            paymentMode={booking.addonsPaymentMode?.id ? booking.addonsPaymentMode : null}
-            paidByLabel={paidByLabel(payments.filter((p) => p.bucket === 'addons'))}
-            severalPayments={payments.filter((p) => p.bucket === 'addons').length > 1}
             paymentModes={allPaymentModes}
             sessionDate={phDateStr(booking.startsAt)}
             canEditItems={canEditAddons}
             isAdmin={isAdmin}
             action={async (formData: FormData) => {
               'use server';
-              return saveBookingAddons(id, formData);
+              return saveAddonLines(id, formData);
             }}
           />
         </section>

@@ -42,7 +42,7 @@ import type { ActionResult } from './actions';
 // approves their own request (enforced in `reviewCashEdit`).
 //
 // Booking payment corrections are requested from the booking page
-// (`updateBookingPayment` / `saveBookingAddons`) and decided here.
+// (`updateBookingPayment` / `saveAddonLines`) and decided here.
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

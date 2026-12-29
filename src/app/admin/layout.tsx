@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { signOut } from '@/auth';
+import { BrandLogo } from '@/components/BrandLogo';
 import type { ModuleSlug } from '@/lib/permissions';
 import { getSessionWithModules } from '@/lib/permissions';
 import { getStudioProfile } from '@/lib/store-settings';
@@ -102,26 +103,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               userName={user.name ?? user.email ?? ''}
               isAdmin={isAdmin}
               studioName={studio.studioName}
-              logoUrl={studio.logoUrl}
               signOutAction={signOutAction}
               showRoadmap={isAdmin}
             />
           </div>
 
           {/* Logo + studio name */}
-          <div className="flex items-center gap-2">
-            {studio.logoUrl && (
-              // biome-ignore lint/performance/noImgElement: arbitrary uploaded/data-URL logo, not a next/image-optimizable static asset
-              <img
-                src={studio.logoUrl}
-                alt={studio.studioName}
-                className="h-6 w-6 rounded object-contain"
-              />
-            )}
-            <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              {studio.studioName}
-            </span>
-          </div>
+          <a href="/admin" className="flex shrink-0 items-center">
+            <BrandLogo alt={studio.studioName} className="h-8" />
+          </a>
 
           {/* Desktop nav — hidden on mobile */}
           <nav className="hidden items-center gap-0.5 md:flex">

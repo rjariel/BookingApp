@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { BrandLogo } from '@/components/BrandLogo';
 
 type NavItem = { href: string; label: string };
 type NavGroup = { label?: string; items: NavItem[] };
@@ -13,7 +14,6 @@ type Props = {
   userName: string;
   isAdmin: boolean;
   studioName: string;
-  logoUrl?: string | null;
   signOutAction: () => Promise<void>;
   showRoadmap?: boolean;
 };
@@ -24,7 +24,6 @@ export default function MobileNav({
   userName,
   isAdmin,
   studioName,
-  logoUrl,
   signOutAction,
   showRoadmap = false,
 }: Props) {
@@ -98,15 +97,7 @@ export default function MobileNav({
       >
         {/* Drawer header */}
         <div className="flex h-12 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800">
-          <div className="flex items-center gap-2">
-            {logoUrl && (
-              // biome-ignore lint/performance/noImgElement: arbitrary uploaded/data-URL logo, not a next/image-optimizable static asset
-              <img src={logoUrl} alt={studioName} className="h-6 w-6 rounded object-contain" />
-            )}
-            <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              {studioName}
-            </span>
-          </div>
+          <BrandLogo alt={studioName} className="h-8" />
           <button
             type="button"
             onClick={() => setOpen(false)}

@@ -341,6 +341,15 @@ export const bookingAddons = pgTable('booking_addons', {
     .references(() => addons.id, { onDelete: 'restrict' }),
   qty: integer('qty').notNull().default(1),
   unitPrice: numeric('unit_price', { precision: 10, scale: 2 }).notNull().default('0'),
+  /**
+   * How this line was paid and how much of it (add-ons form, one method per line).
+   * Null on lines saved before per-line payments: the page then spreads the
+   * ledger's add-ons payments over the lines. The ledger stays the money record.
+   */
+  paymentModeId: uuid('payment_mode_id').references(() => paymentModes.id, {
+    onDelete: 'set null',
+  }),
+  amountPaid: numeric('amount_paid', { precision: 10, scale: 2 }),
 });
 
 export const bookingItems = pgTable('booking_items', {

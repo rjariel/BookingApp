@@ -8,7 +8,7 @@ import { bucketModeAfter, type MethodPayment } from '@/lib/payment-methods';
 import { paymentStatusFor } from '@/lib/pricing';
 
 // Applies an approved booking payment correction (Finance → Approvals). The
-// direct save on the booking page (`updateBookingPayment`, `saveBookingAddons`)
+// direct save on the booking page (`updateBookingPayment`, `saveAddonLines`)
 // does the same work inline; both go through `recordBucketChange`, so the
 // ledger gets one dated correction row per changed bucket and earlier days'
 // cash figures keep their method.

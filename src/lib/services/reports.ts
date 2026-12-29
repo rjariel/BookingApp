@@ -12,7 +12,6 @@ import {
   bookings,
   cashAdvances,
   cashWithdrawals,
-  employeeProfiles,
   expenses,
   packages,
   paymentModes,
@@ -36,13 +35,14 @@ import {
   salesDay,
 } from '@/lib/booking-payments';
 import { requireModule } from '@/lib/permissions';
+import { monthDayBounds, monthNet } from '@/lib/report-math';
 import { addDays, loadAuditDays, loadOpeningCash, round2 } from '@/lib/services/audit-days';
 import { PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 
 export interface ReportSummary {
   income: number;
+  /** Expenses by spent-on date, salary payments included; withdrawals excluded. */
   expenses: number;
-  salaries: number;
   netProfit: number;
   forecastedIncome: number;
 }
@@ -60,15 +60,6 @@ export interface DailyTrend {
   expenses: number;
 }
 
-/** First day of the month and of the next one, as PH calendar dates. */
-function monthDayBounds(year: number, month: number): { start: string; end: string } {
-  const next = month === 12 ? { y: year + 1, m: 1 } : { y: year, m: month + 1 };
-  return {
-    start: `${year}-${String(month).padStart(2, '0')}-01`,
-    end: `${next.y}-${String(next.m).padStart(2, '0')}-01`,
-  };
-}
-
 /**
  * Total booking sales for a month, each payment on its sales day: an advance
  * payment counts in the month of its session, not the month it was paid.
@@ -84,61 +75,18 @@ async function getMonthlyIncome(year: number, month: number): Promise<number> {
 }
 
 /**
- * Get total expenses (expenses + cash withdrawals) for a given month.
+ * Expenses for the month by spent-on date (PH calendar), every method. Salary
+ * payments are recorded as expenses, so they're included. Withdrawals and staff
+ * advances move drawer cash but aren't expenses, so they're left out, as in the
+ * daily table below and on the Audit page.
  */
 async function getMonthlyExpenses(year: number, month: number): Promise<number> {
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 1);
-
-  const expensesResult = await db
-    .select({
-      total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)`.mapWith(Number),
-    })
+  const { start, end } = monthDayBounds(year, month);
+  const [row] = await db
+    .select({ total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)` })
     .from(expenses)
-    .where(and(gte(expenses.createdAt, startDate), lt(expenses.createdAt, endDate)));
-
-  const startDateStr = startDate.toISOString().split('T')[0] ?? '';
-  const endDateStr = endDate.toISOString().split('T')[0] ?? '';
-
-  const withdrawalsResult = await db
-    .select({
-      total: sql<string>`COALESCE(SUM(${cashWithdrawals.amount}), 0)`.mapWith(Number),
-    })
-    .from(cashWithdrawals)
-    .where(and(gte(cashWithdrawals.date, startDateStr), lt(cashWithdrawals.date, endDateStr)));
-
-  return (expensesResult[0]?.total ?? 0) + (withdrawalsResult[0]?.total ?? 0);
-}
-
-/**
- * Calculate total salary costs for the month based on employee profiles.
- * Only counts active employees (those with salary set).
- */
-async function getMonthlySalaries(_year: number, _month: number): Promise<number> {
-  const employees = await db
-    .select()
-    .from(employeeProfiles)
-    .where(sql`${employeeProfiles.salary} IS NOT NULL`);
-
-  let totalSalary = 0;
-
-  for (const emp of employees) {
-    if (!emp.salary) continue;
-
-    const salary = parseFloat(emp.salary.toString());
-
-    if (emp.salaryType === 'monthly') {
-      totalSalary += salary;
-    } else if (emp.salaryType === 'daily') {
-      // Assume 20 working days per month
-      totalSalary += salary * 20;
-    } else if (emp.salaryType === 'hourly') {
-      // Assume 8 hours/day, 20 days/month = 160 hours
-      totalSalary += salary * 160;
-    }
-  }
-
-  return totalSalary;
+    .where(and(gte(expenses.spentOn, start), lt(expenses.spentOn, end)));
+  return round2(parseFloat(row?.total ?? '0'));
 }
 
 /**
@@ -202,9 +150,6 @@ export async function getPackagesTally(year: number, month: number): Promise<Pac
 export async function getMonthlyTrend(year: number, month: number): Promise<DailyTrend[]> {
   await requireModule('cashflow');
 
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 1);
-
   // Daily sales, an advance payment on its session day
   const { start, end } = monthDayBounds(year, month);
   const incomeByDay = Array.from(await loadDailySales(start, end), ([date, total]) => ({
@@ -212,15 +157,15 @@ export async function getMonthlyTrend(year: number, month: number): Promise<Dail
     total,
   }));
 
-  // Daily expenses
+  // Daily expenses, by the day they were spent (not the day they were entered)
   const expensesByDay = await db
     .select({
-      date: sql<string>`${expenses.createdAt}::date`,
+      date: sql<string>`${expenses.spentOn}::text`,
       total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)`.mapWith(Number),
     })
     .from(expenses)
-    .where(and(gte(expenses.createdAt, startDate), lt(expenses.createdAt, endDate)))
-    .groupBy(sql`${expenses.createdAt}::date`);
+    .where(and(gte(expenses.spentOn, start), lt(expenses.spentOn, end)))
+    .groupBy(expenses.spentOn);
 
   // Merge by date
   const trendMap = new Map<string, { income: number; expenses: number }>();
@@ -374,21 +319,16 @@ async function getMonthlyForecast(year: number, month: number): Promise<number> 
 export async function getMonthlyReport(year: number, month: number): Promise<ReportSummary> {
   await requireModule('cashflow');
 
-  const [income, monthlyExpenses, salaries] = await Promise.all([
+  const [income, monthlyExpenses, forecastedIncome] = await Promise.all([
     getMonthlyIncome(year, month),
     getMonthlyExpenses(year, month),
-    getMonthlySalaries(year, month),
+    getMonthlyForecast(year, month),
   ]);
-
-  const expensesPlusSalaries = monthlyExpenses + salaries;
-  const netProfit = income - expensesPlusSalaries;
-  const forecastedIncome = await getMonthlyForecast(year, month);
 
   return {
     income,
-    expenses: expensesPlusSalaries,
-    salaries,
-    netProfit,
+    expenses: monthlyExpenses,
+    netProfit: monthNet(income, monthlyExpenses),
     forecastedIncome,
   };
 }

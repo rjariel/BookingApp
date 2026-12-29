@@ -104,6 +104,53 @@ export function allocateLines(
   });
 }
 
+/** An add-on line as the form shows it: `allocateLines` output plus its add-on. */
+export interface ShownLine {
+  addonId: string;
+  modeId: string | null;
+  paid: number;
+  parts: MethodAmount[];
+}
+
+/** A line as submitted: one method and the amount paid. */
+export interface SubmittedLine {
+  addonId: string;
+  modeId: string | null;
+  paid: number;
+}
+
+/** The line was saved with the method and amount the form showed for it. */
+export function isUnchangedLine(line: SubmittedLine, shown: ShownLine | undefined): boolean {
+  return (
+    shown !== undefined &&
+    shown.modeId === line.modeId &&
+    Math.abs(round2(shown.paid) - round2(line.paid)) < 0.005
+  );
+}
+
+/** What was recorded per method, as the form showed it over the lines. */
+export function shownTotals(shown: ShownLine[]): MethodAmount[] {
+  return methodTotals(shown.flatMap((l) => l.parts));
+}
+
+/**
+ * What the submitted lines say was paid, per method. A line left as shown
+ * keeps the methods it was recorded under (an older split, or money recorded
+ * without a method), so saving it unchanged moves nothing. Ledger money that
+ * no line shows (e.g. ₱0.50 paid above a line's total) is not counted on
+ * either side, so it stays as recorded.
+ */
+export function submittedTotals(lines: SubmittedLine[], shown: ShownLine[]): MethodAmount[] {
+  const byId = new Map(shown.map((s) => [s.addonId, s]));
+  return methodTotals(
+    lines.flatMap((l) => {
+      const s = byId.get(l.addonId);
+      if (s && isUnchangedLine(l, s)) return s.parts;
+      return l.paid > 0 ? [{ modeId: l.modeId, amount: l.paid }] : [];
+    }),
+  );
+}
+
 /** Per-method change from `before` to `after` (non-zero only). */
 export function methodDeltas(before: MethodAmount[], after: MethodAmount[]): MethodAmount[] {
   const ids = [...new Set([...before, ...after].map((m) => m.modeId))];
@@ -133,9 +180,13 @@ export function linePaymentError(line: {
   total: number;
   modeId: string | null;
   paid: number;
+  /** Left as shown: money recorded without a method may stay that way. */
+  unchanged?: boolean;
 }): string | null {
   if (line.paid < 0) return `${line.name}: the amount paid can't be negative.`;
-  if (line.paid > 0 && !line.modeId) return `${line.name}: choose how it was paid.`;
+  if (line.paid > 0 && !line.modeId && !line.unchanged) {
+    return `${line.name}: choose how it was paid.`;
+  }
   if (round2(line.paid) > round2(line.total) + 0.004) {
     return `${line.name}: paid can't be more than its total (₱${line.total.toFixed(2)}).`;
   }

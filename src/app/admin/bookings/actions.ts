@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { auth } from '@/auth';
@@ -21,13 +21,16 @@ import {
 } from '@/db/schema';
 import { logActivity } from '@/lib/activity-log';
 import {
+  allocateLines,
   editsRecorded,
+  isUnchangedLine,
   linePaymentError,
-  lineTotals,
   mainMethod,
   methodDeltas,
-  methodTotals,
   round2,
+  type ShownLine,
+  shownTotals,
+  submittedTotals,
 } from '@/lib/addon-payments';
 import { startTimeOptions } from '@/lib/availability';
 import { applyPaymentMethods } from '@/lib/booking-payment-edits';
@@ -1255,10 +1258,30 @@ export async function saveAddonLines(id: string, formData: FormData): Promise<Pa
       addonId: bookingAddons.addonId,
       qty: bookingAddons.qty,
       unitPrice: bookingAddons.unitPrice,
+      paymentModeId: bookingAddons.paymentModeId,
+      amountPaid: bookingAddons.amountPaid,
     })
     .from(bookingAddons)
-    .where(eq(bookingAddons.bookingId, id));
+    .where(eq(bookingAddons.bookingId, id))
+    .orderBy(asc(bookingAddons.id));
   const currentById = new Map(current.map((r) => [r.addonId, r]));
+
+  // What the form showed: the ledger spread over the current lines, the same
+  // way the booking page does. Saves are compared with this, not the raw
+  // ledger, so saving a line unchanged never counts as a correction.
+  const ledgerRows = await db
+    .select({ modeId: bookingPayments.paymentModeId, amount: bookingPayments.amount })
+    .from(bookingPayments)
+    .where(and(eq(bookingPayments.bookingId, id), eq(bookingPayments.bucket, 'addons')));
+  const shown: ShownLine[] = allocateLines(
+    current.map((r) => ({
+      total: parseFloat(r.unitPrice) * r.qty,
+      modeId: r.paymentModeId,
+      paid: r.amountPaid === null ? null : parseFloat(r.amountPaid),
+    })),
+    ledgerRows.map((r) => ({ modeId: r.modeId, amount: parseFloat(r.amount) })),
+  ).map((a, i) => ({ ...a, addonId: current[i]?.addonId ?? '' }));
+  const shownById = new Map(shown.map((s) => [s.addonId, s]));
   const linesChanged =
     current.length !== input.length || input.some((l) => currentById.get(l.addonId)?.qty !== l.qty);
   if (linesChanged && !canEditBookingAddons(booking.status)) {
@@ -1303,19 +1326,17 @@ export async function saveAddonLines(id: string, formData: FormData): Promise<Pa
     return { ...l, unitPrice, total, paid, modeId: paid > 0 ? l.modeId : null };
   });
   for (const l of priced) {
-    const err = linePaymentError({ name: nameOf.get(l.addonId) ?? 'Add-on', ...l });
+    const err = linePaymentError({
+      name: nameOf.get(l.addonId) ?? 'Add-on',
+      ...l,
+      unchanged: isUnchangedLine(l, shownById.get(l.addonId)),
+    });
     if (err) return { ok: false, error: err };
   }
 
-  // Per-method money: the ledger now vs. what the lines say.
-  const ledgerRows = await db
-    .select({ modeId: bookingPayments.paymentModeId, amount: bookingPayments.amount })
-    .from(bookingPayments)
-    .where(and(eq(bookingPayments.bookingId, id), eq(bookingPayments.bucket, 'addons')));
-  const before = methodTotals(
-    ledgerRows.map((r) => ({ modeId: r.modeId, amount: parseFloat(r.amount) })),
-  );
-  const after = lineTotals(priced);
+  // Per-method money: what the form showed vs. what the lines say now.
+  const before = shownTotals(shown);
+  const after = submittedTotals(priced, shown);
   const deltas = methodDeltas(before, after);
   const editing = editsRecorded(deltas);
 
@@ -1336,7 +1357,8 @@ export async function saveAddonLines(id: string, formData: FormData): Promise<Pa
   if (!paid.ok) return { ok: false, error: paid.error };
 
   const oldAddonsPaid = parseFloat(booking.addonsAmountPaid);
-  const newAddonsPaid = round2(after.reduce((sum, m) => sum + m.amount, 0));
+  // Ledger money no line shows (e.g. ₱0.50 paid above a line's total) stays.
+  const newAddonsPaid = round2(oldAddonsPaid + deltas.reduce((sum, d) => sum + d.amount, 0));
   const amountTotal = calcBookingTotal(
     parseFloat(pkg.price),
     priced.map((l) => ({ unitPrice: parseFloat(l.unitPrice), qty: l.qty })),

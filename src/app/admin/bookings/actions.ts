@@ -58,11 +58,12 @@ import { requireModule } from '@/lib/permissions';
 import {
   addonUnitPrice,
   calcBookingTotal,
+  carriedPackageCredit,
   overpaidAmount,
   overpaymentNoteLine,
   paymentStatusFor,
-  rebookingDeposit,
 } from '@/lib/pricing';
+import { loadRebookFeeAddon, NO_REBOOK_FEE_ADDON } from '@/lib/rebook-fee';
 import { recheckWaitingClosings } from '@/lib/services/closing-recheck';
 import { phDateStr, phMonthBounds } from '@/lib/timezone';
 
@@ -366,8 +367,8 @@ const statusTransitionMap: Record<string, readonly string[]> = {
 
 const rebookSchema = z.object({
   startsAt: z.string().datetime({ offset: true }),
-  amountPaid: z.coerce.number().min(0),
-  paymentModeId: z.string().uuid('Payment method is required'),
+  feeModeId: z.string().uuid('Pick how the rescheduling fee was paid.'),
+  paidOn: z.string().optional(),
   notes: z.string().max(2000).optional(),
 });
 
@@ -1242,6 +1243,7 @@ export async function saveAddonLines(id: string, formData: FormData): Promise<Pa
       addonsPaymentModeId: bookings.addonsPaymentModeId,
       notes: bookings.notes,
       startsAt: bookings.startsAt,
+      packageCredit: bookings.packageCredit,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
@@ -1338,6 +1340,7 @@ export async function saveAddonLines(id: string, formData: FormData): Promise<Pa
   const amountTotal = calcBookingTotal(
     parseFloat(pkg.price),
     priced.map((l) => ({ unitPrice: parseFloat(l.unitPrice), qty: l.qty })),
+    parseFloat(booking.packageCredit),
   );
   const newAmountPaid = round2(parseFloat(booking.amountPaid) + (newAddonsPaid - oldAddonsPaid));
   const paymentStatus = paymentStatusFor(amountTotal, newAmountPaid);
@@ -1455,6 +1458,7 @@ export async function updateBookingPackage(
       packageId: bookings.packageId,
       amountPaid: bookings.amountPaid,
       status: bookings.status,
+      packageCredit: bookings.packageCredit,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
@@ -1490,7 +1494,11 @@ export async function updateBookingPackage(
         unitPrice: parseFloat(a.unitPrice),
         qty: a.qty,
       }));
-      const newTotal = calcBookingTotal(packagePrice, addonLines);
+      const newTotal = calcBookingTotal(
+        packagePrice,
+        addonLines,
+        parseFloat(booking.packageCredit),
+      );
 
       // Recalculate payment status
       const amountPaid = parseFloat(booking.amountPaid);
@@ -1528,10 +1536,14 @@ export async function updateBookingPackage(
 
 /**
  * Rebooks a client onto a new date. Creates a *new* booking (same client and
- * package as the original, its own payment) tagged via `rebookedFromId`, and
- * flips the original booking's status to 'rebooked' so it stops holding its
- * calendar slot. Requires an up-front deposit of 50% of the original
- * package's price.
+ * package) tagged via `rebookedFromId`, and flips the original booking's
+ * status to 'rebooked' so it stops holding its calendar slot.
+ *
+ * The package money already paid on the original carries over as
+ * `packageCredit` (it stays on the original's day in the ledger, so it is
+ * never counted twice). The rescheduling fee is added as an add-on line,
+ * paid in full now with its own method, so the fee and the package are
+ * never mixed up.
  */
 export async function rebookBooking(
   originalId: string,
@@ -1546,14 +1558,14 @@ export async function rebookBooking(
 
   const raw = rebookSchema.safeParse({
     startsAt: formData.get('startsAt'),
-    amountPaid: formData.get('amountPaid'),
-    paymentModeId: formData.get('paymentModeId'),
+    feeModeId: formData.get('feeModeId'),
+    paidOn: formData.get('paidOn') || undefined,
     notes: formData.get('notes') || undefined,
   });
   if (!raw.success) {
     return { ok: false, error: raw.error.issues[0]?.message ?? 'Invalid input.' };
   }
-  const { startsAt: startsAtStr, amountPaid, paymentModeId, notes } = raw.data;
+  const { startsAt: startsAtStr, feeModeId, paidOn, notes } = raw.data;
 
   const [original] = await db
     .select({
@@ -1561,6 +1573,9 @@ export async function rebookBooking(
       clientId: bookings.clientId,
       packageId: bookings.packageId,
       status: bookings.status,
+      amountPaid: bookings.amountPaid,
+      addonsAmountPaid: bookings.addonsAmountPaid,
+      packageCredit: bookings.packageCredit,
       packagePrice: packages.price,
       durationMin: packages.durationMin,
     })
@@ -1575,28 +1590,33 @@ export async function rebookBooking(
     return { ok: false, error: `A "${original.status}" booking cannot be rebooked.` };
   }
 
-  const requiredDeposit = rebookingDeposit(parseFloat(original.packagePrice));
-  if (amountPaid < requiredDeposit) {
-    return {
-      ok: false,
-      error: `Rebooking requires a deposit of at least ₱${requiredDeposit.toFixed(2)} (50% of the original package price).`,
-    };
-  }
+  const feeAddon = await loadRebookFeeAddon();
+  if (!feeAddon) return { ok: false, error: NO_REBOOK_FEE_ADDON };
 
   // Validate payment mode up front so the transaction can't fail on it.
   const [mode] = await db
     .select({ id: paymentModes.id })
     .from(paymentModes)
-    .where(eq(paymentModes.id, paymentModeId))
+    .where(eq(paymentModes.id, feeModeId))
     .limit(1);
   if (!mode) return { ok: false, error: 'Selected payment mode not found.' };
 
   const startsAt = new Date(startsAtStr);
+  const paid = resolvePaidAt(paidOn, startsAt);
+  if (!paid.ok) return { ok: false, error: paid.error };
+
   const endsAt = new Date(startsAt.getTime() + original.durationMin * 60_000);
-  const amountTotal = parseFloat(original.packagePrice);
-  const paymentStatus = amountPaid >= amountTotal ? 'paid' : amountPaid > 0 ? 'partial' : 'unpaid';
-  const overpayment = checkOverpayment(amountTotal, amountPaid, formData);
-  if (!overpayment.ok) return { ok: false, error: overpayment.error };
+  const packagePrice = parseFloat(original.packagePrice);
+  const packageCredit = carriedPackageCredit({
+    packagePrice,
+    packagePaid: parseFloat(original.amountPaid) - parseFloat(original.addonsAmountPaid),
+    packageCredit: parseFloat(original.packageCredit),
+  });
+  const feeUnitPrice = addonUnitPrice(feeAddon, packagePrice);
+  const fee = parseFloat(feeUnitPrice);
+  const feeLine = [{ unitPrice: fee, qty: 1 }];
+  const amountTotal = calcBookingTotal(packagePrice, feeLine, packageCredit);
+  const paymentStatus = paymentStatusFor(amountTotal, fee);
 
   try {
     const newBookingId = await db.transaction(async (tx) => {
@@ -1624,26 +1644,40 @@ export async function rebookBooking(
           startsAt,
           endsAt,
           amountTotal: String(amountTotal),
-          amountPaid: String(amountPaid),
-          paymentStatus: paymentStatus as 'unpaid' | 'partial' | 'paid',
-          paymentModeId,
-          notes: appendNoteLine(notes, overpayment.noteLine),
+          amountPaid: String(fee),
+          addonsAmountPaid: String(fee),
+          addonsPaymentModeId: fee > 0 ? feeModeId : null,
+          paymentStatus,
+          notes: notes ?? null,
           createdBy: actorId,
           rebookedFromId: originalId,
+          rebookedFromStatus: current.status,
+          packageCredit: String(packageCredit),
         })
         .returning({ id: bookings.id });
 
       if (!newBooking) throw new Error('Failed to create rebooked booking.');
 
-      // Ledger: the rebooking deposit, taken now.
+      // The rescheduling fee: one add-on line, paid in full now.
+      await tx.insert(bookingAddons).values({
+        bookingId: newBooking.id,
+        addonId: feeAddon.id,
+        qty: 1,
+        unitPrice: feeUnitPrice,
+        paymentModeId: fee > 0 ? feeModeId : null,
+        amountPaid: feeUnitPrice,
+      });
+
+      // Ledger: only the fee is new money. The package stays on the original.
       await recordBucketChange(tx, {
         bookingId: newBooking.id,
-        bucket: 'package',
+        bucket: 'addons',
         oldAmount: 0,
-        newAmount: amountPaid,
+        newAmount: fee,
         oldModeId: null,
-        newModeId: paymentModeId,
+        newModeId: feeModeId,
         recordedBy: actorId ?? null,
+        paidAt: paid.paidAt,
       });
 
       await tx.update(bookings).set({ status: 'rebooked' }).where(eq(bookings.id, originalId));
@@ -1712,8 +1746,9 @@ export async function rebookBooking(
       entityId: newBookingId,
       summary: {
         rebookedFromId: originalId,
-        deposit: amountPaid,
-        ...(overpayment.amount > 0 && { overpaidBy: overpayment.amount }),
+        rebookedFromStatus: original.status,
+        packageCredit,
+        rescheduleFee: fee,
       },
     });
 

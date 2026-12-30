@@ -28,7 +28,7 @@ import {
 } from '@/lib/booking-rules';
 import { paidByLabel } from '@/lib/payment-methods';
 import { requireModule } from '@/lib/permissions';
-import { addonUnitPrice, overpaidAmount } from '@/lib/pricing';
+import { addonUnitPrice, overpaidAmount, packageDue } from '@/lib/pricing';
 import { fmtPhDate, fmtPhDateTime, fmtPhTime, PH_TIMEZONE, phDateStr } from '@/lib/timezone';
 import AddonsPanel from '../_components/AddonsPanel';
 import AdvanceIcon from '../_components/AdvanceIcon';
@@ -76,6 +76,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       walkIn: bookings.walkIn,
       createdAt: bookings.createdAt,
       rebookedFromId: bookings.rebookedFromId,
+      rebookedFromStatus: bookings.rebookedFromStatus,
+      packageCredit: bookings.packageCredit,
       client: { id: clients.id, name: clients.name, phone: clients.phone, email: clients.email },
       package: {
         id: packages.id,
@@ -120,18 +122,18 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   ] = await Promise.all([
     booking.status === 'rebooked'
       ? db
-          .select({ id: bookings.id })
+          .select({ id: bookings.id, startsAt: bookings.startsAt, createdAt: bookings.createdAt })
           .from(bookings)
           .where(eq(bookings.rebookedFromId, id))
           .limit(1)
-      : Promise.resolve([] as { id: string }[]),
+      : Promise.resolve([] as { id: string; startsAt: Date; createdAt: Date }[]),
     booking.rebookedFromId
       ? db
-          .select({ id: bookings.id })
+          .select({ id: bookings.id, startsAt: bookings.startsAt })
           .from(bookings)
           .where(eq(bookings.id, booking.rebookedFromId))
           .limit(1)
-      : Promise.resolve([] as { id: string }[]),
+      : Promise.resolve([] as { id: string; startsAt: Date }[]),
     // All active payment modes for the record-payment form
     db
       .select({ id: paymentModes.id, name: paymentModes.name })
@@ -228,7 +230,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const packageTotal = parseFloat(booking.package?.price ?? '0');
   const addonsAmountPaidNum = parseFloat(booking.addonsAmountPaid);
   const packageAmountPaid = parseFloat(booking.amountPaid) - addonsAmountPaidNum;
-  const packageBalance = packageTotal - packageAmountPaid;
+  // Package money paid on the booking this one was rebooked from (not new money here).
+  const packageCredit = parseFloat(booking.packageCredit);
+  const packageDueHere = packageDue(packageTotal, packageCredit);
+  const packageBalance = packageDueHere - packageAmountPaid;
   // Each add-on line's method and amount paid, kept consistent with the ledger.
   const addonPaid = allocateLines(
     addonRows.map((r) => ({
@@ -499,6 +504,43 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 <span className="ml-1.5 text-xs font-normal text-zinc-400">chosen online</span>
               </Detail>
             )}
+            {rebookedFrom && (
+              <>
+                <Detail icon="calendar" label="Original date">
+                  <Link
+                    href={`/admin/bookings/${rebookedFrom.id}`}
+                    className="underline underline-offset-2"
+                  >
+                    {fmt.format(rebookedFrom.startsAt)}
+                  </Link>
+                  {booking.rebookedFromStatus && (
+                    <span className="ml-1.5 text-xs font-normal text-zinc-400">
+                      was{' '}
+                      {REBOOKED_FROM_LABEL[booking.rebookedFromStatus] ??
+                        booking.rebookedFromStatus}
+                    </span>
+                  )}
+                </Detail>
+                <Detail icon="created" label="Rebooked on">
+                  {fmt.format(booking.createdAt)}
+                </Detail>
+              </>
+            )}
+            {rebookedInto && (
+              <>
+                <Detail icon="calendar" label="Rebooked to">
+                  <Link
+                    href={`/admin/bookings/${rebookedInto.id}`}
+                    className="underline underline-offset-2"
+                  >
+                    {fmt.format(rebookedInto.startsAt)}
+                  </Link>
+                </Detail>
+                <Detail icon="created" label="Rebooked on">
+                  {fmt.format(rebookedInto.createdAt)}
+                </Detail>
+              </>
+            )}
             <Detail icon="created" label="Created" muted>
               {fmt.format(booking.createdAt)}
             </Detail>
@@ -523,6 +565,24 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 {fmtMoney(booking.package?.price ?? '0')}
               </span>
             </div>
+            {packageCredit > 0 && (
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <span className="text-zinc-500">
+                  Paid on original booking
+                  {rebookedFrom && (
+                    <Link
+                      href={`/admin/bookings/${rebookedFrom.id}`}
+                      className="ml-1.5 text-xs text-zinc-400 underline underline-offset-2"
+                    >
+                      {fmtPhDate.format(rebookedFrom.startsAt)}
+                    </Link>
+                  )}
+                </span>
+                <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                  −{fmtMoney(String(packageCredit))}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-zinc-500">
                 Package balance
@@ -573,26 +633,28 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               </span>
             </div>
           </div>
-          <RecordPaymentForm
-            bookingId={id}
-            title="Record deposit payment"
-            triggerLabel="Record deposit payment"
-            amountFieldName="amountPaid"
-            modeFieldName="paymentModeId"
-            amountHelpText="New cumulative package amount paid (₱) — deposit only, not add-ons"
-            amountTotal={String(packageTotal)}
-            amountPaid={String(packageAmountPaid)}
-            paymentModeId={booking.paymentMode?.id ?? booking.preferredPaymentMode?.id ?? null}
-            recordedModeId={booking.paymentMode?.id ?? null}
-            severalPayments={payments.filter((p) => p.bucket === 'package').length > 1}
-            paymentModes={allPaymentModes}
-            isAdmin={isAdmin}
-            sessionDate={phDateStr(booking.startsAt)}
-            action={async (formData: FormData) => {
-              'use server';
-              return updateBookingPayment(id, formData);
-            }}
-          />
+          {(packageDueHere > 0 || packageAmountPaid !== 0) && (
+            <RecordPaymentForm
+              bookingId={id}
+              title="Record deposit payment"
+              triggerLabel="Record deposit payment"
+              amountFieldName="amountPaid"
+              modeFieldName="paymentModeId"
+              amountHelpText="New cumulative package amount paid (₱) — deposit only, not add-ons"
+              amountTotal={String(packageDueHere)}
+              amountPaid={String(packageAmountPaid)}
+              paymentModeId={booking.paymentMode?.id ?? booking.preferredPaymentMode?.id ?? null}
+              recordedModeId={booking.paymentMode?.id ?? null}
+              severalPayments={payments.filter((p) => p.bucket === 'package').length > 1}
+              paymentModes={allPaymentModes}
+              isAdmin={isAdmin}
+              sessionDate={phDateStr(booking.startsAt)}
+              action={async (formData: FormData) => {
+                'use server';
+                return updateBookingPayment(id, formData);
+              }}
+            />
+          )}
         </section>
 
         {/* Add-ons: pick the add-ons and record their payment in one form */}
@@ -733,6 +795,14 @@ const DETAIL_ICONS = {
   created:
     'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-11.25a.75.75 0 0 0-1.5 0v2.5h-2.5a.75.75 0 0 0 0 1.5h2.5v2.5a.75.75 0 0 0 1.5 0v-2.5h2.5a.75.75 0 0 0 0-1.5h-2.5v-2.5Z',
 } as const;
+
+/** How the original booking stood when it was rebooked. */
+const REBOOKED_FROM_LABEL: Record<string, string> = {
+  pending: 'pending',
+  confirmed: 'confirmed',
+  no_show: 'a no-show',
+  cancelled: 'cancelled',
+};
 
 /** One item in Booking details: icon, small label, value. */
 function Detail({

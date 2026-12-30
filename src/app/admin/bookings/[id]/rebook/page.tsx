@@ -5,7 +5,9 @@ import { db } from '@/db';
 import { bookings, clients, packages, paymentModes } from '@/db/schema';
 import { isRebookable } from '@/lib/booking-rules';
 import { requireModule } from '@/lib/permissions';
-import { rebookingDeposit } from '@/lib/pricing';
+import { addonUnitPrice, carriedPackageCredit } from '@/lib/pricing';
+import { loadRebookFeeAddon, NO_REBOOK_FEE_ADDON } from '@/lib/rebook-fee';
+import { phDateStr } from '@/lib/timezone';
 import RebookForm from '../../_components/RebookForm';
 import { rebookBooking } from '../../actions';
 
@@ -22,6 +24,9 @@ export default async function RebookPage({ params }: { params: Promise<{ id: str
     .select({
       id: bookings.id,
       status: bookings.status,
+      amountPaid: bookings.amountPaid,
+      addonsAmountPaid: bookings.addonsAmountPaid,
+      packageCredit: bookings.packageCredit,
       client: { name: clients.name },
       package: {
         name: packages.name,
@@ -59,7 +64,23 @@ export default async function RebookPage({ params }: { params: Promise<{ id: str
     .where(eq(paymentModes.active, true))
     .orderBy(asc(paymentModes.createdAt));
 
-  const requiredDeposit = rebookingDeposit(parseFloat(booking.package.price));
+  const feeAddon = await loadRebookFeeAddon();
+  if (!feeAddon) {
+    return (
+      <div className="px-4 py-12">
+        <div className="rounded-md border border-yellow-200 bg-yellow-50 px-4 py-4 text-sm text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950/30 dark:text-yellow-400">
+          {NO_REBOOK_FEE_ADDON}
+        </div>
+      </div>
+    );
+  }
+  const packagePrice = parseFloat(booking.package.price);
+  const packageCredit = carriedPackageCredit({
+    packagePrice,
+    packagePaid: parseFloat(booking.amountPaid) - parseFloat(booking.addonsAmountPaid),
+    packageCredit: parseFloat(booking.packageCredit),
+  });
+  const fee = parseFloat(addonUnitPrice(feeAddon, packagePrice));
 
   async function handleRebook(formData: FormData) {
     'use server';
@@ -97,7 +118,10 @@ export default async function RebookPage({ params }: { params: Promise<{ id: str
         packageName={booking.package.name}
         packagePrice={booking.package.price}
         durationMin={booking.package.durationMin}
-        requiredDeposit={requiredDeposit}
+        packageCredit={packageCredit}
+        feeName={feeAddon.name}
+        fee={fee}
+        today={phDateStr()}
         paymentModes={modeList}
         action={handleRebook}
       />

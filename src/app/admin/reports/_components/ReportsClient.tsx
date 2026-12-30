@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts';
 import { type ModeSummary, summarizeModes } from '@/lib/payment-mode-summary';
+import { getRebookTally, type RebookTally } from '@/lib/services/rebook-report';
 import {
   type DailyTrend,
   getDailyPaymentModeTally,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/services/reports';
 import { DailyReports } from './DailyReports';
 import { PaymentMethodBreakdown } from './PaymentMethodBreakdown';
+import { RebookReport } from './RebookReport';
 
 export function ReportsClient() {
   const today = new Date();
@@ -34,16 +36,19 @@ export function ReportsClient() {
   const [packages, setPackages] = useState<PackageTally[]>([]);
   const [trend, setTrend] = useState<DailyTrend[]>([]);
   const [methods, setMethods] = useState<ModeSummary | null>(null);
+  const [rebooks, setRebooks] = useState<RebookTally | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
-      const [reportData, packagesData, trendData, modeTally] = await Promise.all([
+      const [reportData, packagesData, trendData, modeTally, rebookData] = await Promise.all([
         getMonthlyReport(year, month),
         getPackagesTally(year, month),
         getMonthlyTrend(year, month),
         getDailyPaymentModeTally(year, month),
+        getRebookTally(year, month),
       ]);
+      setRebooks(rebookData);
       setMethods(summarizeModes(modeTally.days));
       setReport(reportData);
       setPackages(packagesData);
@@ -160,6 +165,9 @@ export function ReportsClient() {
               </ResponsiveContainer>
             </div>
           )}
+
+          {/* Rebooks and no-shows */}
+          {rebooks && <RebookReport tally={rebooks} />}
 
           {/* Packages Tally */}
           {packages.length > 0 && (

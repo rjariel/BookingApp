@@ -282,6 +282,13 @@ export const bookings = pgTable('bookings', {
   rebookedFromId: uuid('rebooked_from_id').references((): AnyPgColumn => bookings.id, {
     onDelete: 'set null',
   }),
+  // On a rebooked booking: the status the original had when it was rebooked
+  // (pending, confirmed, no_show or cancelled), so no-show rebooks can be counted.
+  rebookedFromStatus: text('rebooked_from_status'),
+  // On a rebooked booking: the package money already paid on the original
+  // booking(s). It isn't charged again and isn't new money here (the ledger
+  // keeps it on the original), so the total is package price − this + add-ons.
+  packageCredit: numeric('package_credit', { precision: 10, scale: 2 }).notNull().default('0'),
   ...timestamps,
 });
 

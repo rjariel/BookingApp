@@ -1,11 +1,10 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState } from 'react';
 import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import { durationLabel } from '@/lib/booking-rules';
 import type { ActionResult } from '../actions';
-import OverpaymentConfirm from './OverpaymentConfirm';
 
 type PaymentMode = { id: string; name: string };
 
@@ -15,7 +14,13 @@ type Props = {
   packageName: string;
   packagePrice: string;
   durationMin: number;
-  requiredDeposit: number;
+  /** Package money already paid on this booking, carried to the new one. */
+  packageCredit: number;
+  /** The rescheduling fee add-on and what it costs for this package. */
+  feeName: string;
+  fee: number;
+  /** Today in PH, "YYYY-MM-DD", the default date the fee was paid. */
+  today: string;
   paymentModes: PaymentMode[];
   action: (formData: FormData) => Promise<ActionResult<{ id: string }>>;
 };
@@ -39,7 +44,10 @@ export default function RebookForm({
   packageName,
   packagePrice,
   durationMin,
-  requiredDeposit,
+  packageCredit,
+  feeName,
+  fee,
+  today,
   paymentModes,
   action,
 }: Props) {
@@ -47,8 +55,6 @@ export default function RebookForm({
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const defaultDate = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
   const defaultTime = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-
-  const [amountPaid, setAmountPaid] = useState(requiredDeposit.toFixed(2));
 
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) => {
@@ -104,37 +110,48 @@ export default function RebookForm({
         </div>
       </section>
 
-      {/* Deposit */}
+      {/* Package carried over */}
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Package</h2>
+        <div className="rounded-md border border-zinc-200 px-4 py-3 text-sm dark:border-zinc-700">
+          {packageCredit > 0 ? (
+            <p className="text-zinc-700 dark:text-zinc-300">
+              <span className="font-semibold">{fmtMoney(packageCredit)}</span> already paid on this
+              booking carries over to the new date.{' '}
+              {packageCredit + 0.005 < parseFloat(packagePrice) ? (
+                <span className="text-orange-600 dark:text-orange-400">
+                  {fmtMoney(parseFloat(packagePrice) - packageCredit)} of the package is still due.
+                </span>
+              ) : (
+                <span className="text-emerald-600 dark:text-emerald-400">Package fully paid.</span>
+              )}
+            </p>
+          ) : (
+            <p className="text-orange-600 dark:text-orange-400">
+              Nothing was paid on this package yet, so the full {fmtMoney(parseFloat(packagePrice))}{' '}
+              is still due on the new booking.
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Rescheduling fee, added as an add-on */}
       <section className="space-y-4">
-        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Rebooking deposit
-        </h2>
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{feeName}</h2>
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/20">
           <p className="text-sm text-blue-700 dark:text-blue-400">
-            Required deposit: <span className="font-semibold">{fmtMoney(requiredDeposit)}</span>{' '}
-            (50% of the original package price)
+            <span className="font-semibold">{fmtMoney(fee)}</span>, paid now. It goes on the new
+            booking&rsquo;s Add-ons as its own line with the method you pick here.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <label className="block">
-            <span className={labelCls}>Amount paid now (₱) *</span>
-            <input
-              type="number"
-              name="amountPaid"
-              min={requiredDeposit}
-              step="0.01"
-              value={amountPaid}
-              onChange={(e) => setAmountPaid(e.target.value)}
-              className={inputCls}
-              required
-            />
-          </label>
-          <fieldset className="sm:col-span-2">
-            <legend className={labelCls}>Payment method *</legend>
-            <PaymentModeChips name="paymentModeId" modes={paymentModes} required />
-          </fieldset>
-        </div>
-        <OverpaymentConfirm total={parseFloat(packagePrice)} paid={parseFloat(amountPaid) || 0} />
+        <fieldset>
+          <legend className={labelCls}>How was the fee paid? *</legend>
+          <PaymentModeChips name="feeModeId" modes={paymentModes} required />
+        </fieldset>
+        <label className="block max-w-xs">
+          <span className={labelCls}>Date paid</span>
+          <DateField name="paidOn" defaultValue={today} max={today} className={inputCls} />
+        </label>
       </section>
 
       {/* Notes */}

@@ -3,10 +3,11 @@ import {
   type AddonLine,
   addonUnitPrice,
   calcBookingTotal,
+  carriedPackageCredit,
   overpaidAmount,
   overpaymentNoteLine,
+  packageDue,
   paymentStatusFor,
-  rebookingDeposit,
 } from './pricing';
 
 describe('calcBookingTotal', () => {
@@ -42,13 +43,33 @@ describe('paymentStatusFor', () => {
   });
 });
 
-describe('rebookingDeposit', () => {
-  it('is half the original package price', () => {
-    expect(rebookingDeposit(2000)).toBe(1000);
+describe('rebooked bookings', () => {
+  it('takes the package paid on the original off the total', () => {
+    // ₱899 package paid in full before, ₱449.50 rescheduling fee now.
+    expect(calcBookingTotal(899, [{ unitPrice: 449.5, qty: 1 }], 899)).toBe(449.5);
   });
 
-  it('rounds to 2 decimal places', () => {
-    expect(rebookingDeposit(999)).toBe(499.5);
+  it('leaves the unpaid part of the package due', () => {
+    expect(packageDue(899, 450)).toBe(449);
+  });
+
+  it('never makes the package cost less than zero', () => {
+    expect(packageDue(699, 899)).toBe(0);
+  });
+
+  it('carries the package paid plus any earlier credit, capped at the price', () => {
+    expect(carriedPackageCredit({ packagePrice: 899, packagePaid: 899, packageCredit: 0 })).toBe(
+      899,
+    );
+    expect(carriedPackageCredit({ packagePrice: 899, packagePaid: 0, packageCredit: 899 })).toBe(
+      899,
+    );
+    expect(carriedPackageCredit({ packagePrice: 899, packagePaid: 450, packageCredit: 0 })).toBe(
+      450,
+    );
+    expect(carriedPackageCredit({ packagePrice: 899, packagePaid: 899, packageCredit: 899 })).toBe(
+      899,
+    );
   });
 });
 

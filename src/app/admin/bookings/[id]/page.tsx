@@ -151,7 +151,9 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       })
       .from(bookingAddons)
       .leftJoin(addons, eq(bookingAddons.addonId, addons.id))
-      .where(eq(bookingAddons.bookingId, id)),
+      .where(eq(bookingAddons.bookingId, id))
+      // Same order as saveAddonLines, which spreads the ledger the same way.
+      .orderBy(asc(bookingAddons.id)),
     // Booking items
     db
       .select({
@@ -607,6 +609,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               unitPrice: r.unitPrice,
               modeId: addonPaid[i]?.modeId ?? null,
               paid: addonPaid[i]?.paid ?? 0,
+              parts: addonPaid[i]?.parts ?? [],
             }))}
             allAddons={allAddons.map((a) => ({
               id: a.id,

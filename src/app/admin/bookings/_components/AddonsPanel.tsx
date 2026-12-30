@@ -5,10 +5,12 @@ import DateField from '@/components/DateField';
 import { PaymentModeChips } from '@/components/PaymentModeChips';
 import {
   editsRecorded,
+  isUnchangedLine,
   linePaymentError,
-  lineTotals,
   methodDeltas,
   round2,
+  shownTotals,
+  submittedTotals,
 } from '@/lib/addon-payments';
 import { defaultPaidOn } from '@/lib/booking-timing';
 import { phDateStr } from '@/lib/timezone';
@@ -22,12 +24,14 @@ type CurrentAddon = {
   unitPrice: string;
   modeId: string | null;
   paid: number;
+  /** Each method that paid this line (several for older split payments). */
+  parts: { modeId: string | null; amount: number }[];
 };
 type PaymentMode = { id: string; name: string };
 type Result = { ok: boolean; error?: string; data?: { status?: 'saved' | 'requested' } };
 type State = Result | null;
 
-type Line = Omit<CurrentAddon, 'paid'> & { paid: string };
+type Line = Omit<CurrentAddon, 'paid' | 'parts'> & { paid: string };
 
 type Props = {
   currentAddons: CurrentAddon[];
@@ -68,7 +72,7 @@ export default function AddonsPanel({
 }: Props) {
   const [open, setOpen] = useState(false);
   const toLines = (list: CurrentAddon[]): Line[] =>
-    list.map((l) => ({ ...l, paid: l.paid ? String(l.paid) : '0' }));
+    list.map(({ parts: _parts, ...l }) => ({ ...l, paid: l.paid ? String(l.paid) : '0' }));
   const [lines, setLines] = useState<Line[]>(() => toLines(currentAddons));
   const todayPh = phDateStr();
   const [paidOn, setPaidOn] = useState(() => defaultPaidOn(sessionDate, todayPh));
@@ -110,7 +114,9 @@ export default function AddonsPanel({
                       {l.qty} × {fmt(parseFloat(l.unitPrice))}
                     </span>
                     <span className="block text-xs text-zinc-500">
-                      {l.paid > 0 ? `${modeName(l.modeId)} ${fmt(l.paid)}` : 'Not paid yet'}
+                      {l.paid > 0
+                        ? l.parts.map((p) => `${modeName(p.modeId)} ${fmt(p.amount)}`).join(' · ')
+                        : 'Not paid yet'}
                       {l.paid > 0 && due >= 0.01 && (
                         <span className="text-orange-600 dark:text-orange-400">
                           {' '}
@@ -154,16 +160,30 @@ export default function AddonsPanel({
   const total = round2(lines.reduce((s, l) => s + lineTotal(l), 0));
   const paidNow = round2(lines.reduce((s, l) => s + num(l.paid), 0));
   const balance = round2(total - paidNow);
+  // What is recorded now, per method (the ledger, as spread over the lines),
+  // vs. what the lines say; a line left as shown keeps its recorded methods.
+  const submitted = lines.map((l) => ({
+    addonId: l.addonId,
+    modeId: num(l.paid) > 0 ? l.modeId : null,
+    paid: num(l.paid),
+  }));
+  const shownById = new Map(currentAddons.map((c) => [c.addonId, c]));
   const deltas = methodDeltas(
-    lineTotals(currentAddons),
-    lineTotals(lines.map((l) => ({ modeId: l.modeId, paid: num(l.paid) }))),
+    shownTotals(currentAddons),
+    submittedTotals(submitted, currentAddons),
   );
   const collecting = deltas.filter((d) => d.amount > 0);
   const correcting = editsRecorded(deltas);
   const available = allAddons.filter((a) => !lines.some((l) => l.addonId === a.id));
   const lineError = lines
-    .map((l) =>
-      linePaymentError({ name: l.name, total: lineTotal(l), modeId: l.modeId, paid: num(l.paid) }),
+    .map((l, i) =>
+      linePaymentError({
+        name: l.name,
+        total: lineTotal(l),
+        modeId: l.modeId,
+        paid: num(l.paid),
+        unchanged: isUnchangedLine(submitted[i] ?? { ...l, paid: 0 }, shownById.get(l.addonId)),
+      }),
     )
     .find(Boolean);
 
